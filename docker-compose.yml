@@ -1,0 +1,16 @@
+services:
+  shop-db:
+    image: postgres:17
+    container_name: rental_assistant_db
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: rental_property
+    ports:
+      - "5432:5432"
+    volumes:
+      - shop-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  shop-db-data:

@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]>=2.0
+psycopg[binary]
+greenlet
+pyjwt
+pwdlib[argon2]
+python-multipart
+pydantic[email]
+langchain
+langgraph
+langchain_core
+python_dotenv
+langchain-openai

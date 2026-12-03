@@ -6,6 +6,7 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.runtime import Runtime
 from assistant.config import llm
 from assistant.state import RentalPropertyState
+from assistant.store_tools import describe_preferences, load_preferences
 from assistant.system_promt import BASE_SYSTEM_PROMPT
 from assistant.usercontext import UserContext
 
@@ -25,11 +26,11 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
         messages: list[AnyMessage] = state.get("messages", [])
         summary: str = state.get("conversation_summary", "")
 
-        preferred_city = ""
+        saved_preferences: dict[str, Any] = {}
         if runtime.store and runtime.context:
-            item = await runtime.store.aget(("users", runtime.context.user_id), "preferences")
-            if item and item.value.get("preferred_city"):
-                preferred_city = item.value["preferred_city"]
+            saved_preferences = await load_preferences(
+                runtime.store, runtime.context.user_id
+            )
 
         trimmed_messages = trim_messages(
             messages=messages,
@@ -71,8 +72,12 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
             summary = str(new_summary_response.content).strip()
 
         system_content = BASE_SYSTEM_PROMPT
-        if preferred_city:
-            system_content += f"\n\nUser's saved preferred city: {preferred_city}"
+        if saved_preferences:
+            system_content += (
+                "\n\nUser's saved search preferences: "
+                f"{describe_preferences(saved_preferences)}. "
+                "Use these as defaults unless the user states otherwise."
+            )
         if summary:
             system_content += f"{SUMMARY_HEADER}{summary}"
 

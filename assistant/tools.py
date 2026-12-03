@@ -8,7 +8,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from assistant.store_tools import get_preferred_city, save_preferred_city
+from assistant.store_tools import get_search_preferences, save_search_preferences
 from api.models.property.model import Property
 from database.db import AsyncSessionLocal
 
@@ -196,6 +196,6 @@ tools = [
     search_properties,
     get_property_details,
     get_minimum_priced_property,
-    get_preferred_city,
-    save_preferred_city,
+    get_search_preferences,
+    save_search_preferences,
 ]

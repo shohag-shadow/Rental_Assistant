@@ -3,14 +3,18 @@ import json
 from pathlib import Path
 
 from pydantic import ValidationError
+from sqlalchemy.dialects.postgresql import insert
 
-from database.db import AsyncSessionLocal, engine
-from api.models.base import Base
 from api.models.property.model import Property
 from api.models.property.schema import PropertyCreate
 
 
 async def load_and_seed_properties(json_path: str = "app_data/properties.json") -> None:
+    # Imported here because database.db builds its async checkpointer from the
+    # running event loop, which does not exist at module import time.
+    from database.db import AsyncSessionLocal, engine
+    from api.models.base import Base
+
     file_path = Path(json_path)
     if not file_path.exists():
         print(f"Error: File '{json_path}' not found.")
@@ -24,13 +28,14 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
         print("Error: JSON root must be a list of property objects.")
         return
 
-    # 2. Validate every record with Pydantic before touching the DB
-    valid_properties: list[Property] = []
+    # 2. Validate every record with Pydantic before touching the DB.
+    #    Keyed by property_id so a duplicated id in the file cannot break the upsert.
+    valid_properties: dict[str, dict] = {}
     for index, item in enumerate(raw_items, start=1):
         try:
             validated = PropertyCreate(**item)
             # model_dump() converts strings/floats into proper Decimal/dict/list types
-            valid_properties.append(Property(**validated.model_dump()))
+            valid_properties[validated.property_id] = validated.model_dump()
         except ValidationError as exc:
             print(f"Skipping invalid record at index {index}:\n{exc}\n")
 
@@ -38,14 +43,27 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
         print("No valid records to insert.")
         return
 
-    # 3. Ensure tables exist and bulk-insert into PostgreSQL
+    # 3. Ensure tables exist, then insert-or-update so re-seeding is safe
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
+    rows = list(valid_properties.values())
+    statement = insert(Property).values(rows)
+    update_columns = {
+        column: getattr(statement.excluded, column)
+        for column in rows[0]
+        if column != "property_id"
+    }
+
     async with AsyncSessionLocal() as session:
-        session.add_all(valid_properties)
+        await session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[Property.property_id],
+                set_=update_columns,
+            )
+        )
         await session.commit()
-        print(f"Successfully inserted {len(valid_properties)} properties into PostgreSQL.")
+        print(f"Successfully inserted or updated {len(rows)} properties in PostgreSQL.")
 
     # Dispose engine cleanly so the standalone script exits without hanging
     await engine.dispose()

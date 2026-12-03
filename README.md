@@ -1,4 +1,9 @@
-To run this Project:  
+# Rental Property Assistant
+
+FastAPI + LangGraph rental assistant backed by PostgreSQL, with a built-in web UI.
+
+## Run this project
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -7,3 +12,24 @@ docker compose up -d
 python -m database.import_data
 uvicorn main:app --reload
 ```
+
+Create a `.env` file with the model settings used by `assistant/config.py`:
+
+```
+MODEL=...
+MODEL_PROVIDER=openai
+API_KEY=...
+BASE_URL=...
+```
+
+Open http://127.0.0.1:8000 for the frontend (sign up, then chat).
+Interactive API docs live at http://127.0.0.1:8000/docs.
+
+## Notes
+
+- `database/import_data.py` upserts by `property_id`, so it is safe to re-run and
+  it refreshes rent, currency and bedroom counts after schema changes.
+- The assistant's tools (`assistant/tools.py`) query the `rental_property` table
+  directly, so listings must be seeded before searching.
+- Long-term preferences (preferred city) live in the LangGraph Postgres store;
+  chat history lives in the checkpointer tables.

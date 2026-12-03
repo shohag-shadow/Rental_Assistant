@@ -19,7 +19,7 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
         super().__init__()
         self.max_tokens = max_tokens
 
-    def before_agent(
+    async def abefore_agent(
         self, state: RentalPropertyState, runtime: Runtime[UserContext]
     ) -> dict[str, Any] | None:
         messages: list[AnyMessage] = state.get("messages", [])
@@ -27,7 +27,7 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
 
         preferred_city = ""
         if runtime.store and runtime.context:
-            item = runtime.store.get(("users", runtime.context.user_id), "preferences")
+            item = await runtime.store.aget(("users", runtime.context.user_id), "preferences")
             if item and item.value.get("preferred_city"):
                 preferred_city = item.value["preferred_city"]
 
@@ -51,7 +51,7 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
             serialized_removed = [
                 {"role": m.type, "content": m.content} for m in removed_messages
             ]
-            new_summary_response = llm.invoke(
+            new_summary_response = await llm.ainvoke(
                 f"""You are a summary assistant for rental property AI.
                 Summarize the messages in a conversation following the AI's system prompt and messages.
                 Return only the new summary that will replace the previous summary.

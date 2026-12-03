@@ -26,5 +26,26 @@ langgraph_pool: AsyncConnectionPool[AsyncConnection[DictRow]] = AsyncConnectionP
     open=False,
 )
 
-checkpointer = AsyncPostgresSaver(langgraph_pool)
-store = AsyncPostgresStore(langgraph_pool)
+_checkpointer: AsyncPostgresSaver | None = None
+_store: AsyncPostgresStore | None = None
+
+
+def get_checkpointer() -> AsyncPostgresSaver:
+    """Build the async checkpointer inside the running event loop.
+
+    ``AsyncPostgresSaver.__init__`` captures ``asyncio.get_running_loop()``, but
+    uvicorn imports the app before starting its loop, so this cannot happen at
+    module import time. Call this from async code (lifespan, endpoints).
+    """
+    global _checkpointer
+    if _checkpointer is None:
+        _checkpointer = AsyncPostgresSaver(langgraph_pool)
+    return _checkpointer
+
+
+def get_store() -> AsyncPostgresStore:
+    """Build the long-term memory store lazily, from async code."""
+    global _store
+    if _store is None:
+        _store = AsyncPostgresStore(langgraph_pool)
+    return _store

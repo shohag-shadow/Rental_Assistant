@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import JSON, Numeric, String, func,text
+from sqlalchemy import JSON, Integer, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.models.base import Base
@@ -18,6 +18,11 @@ class Property(Base):
     
     lat: Mapped[Decimal] = mapped_column(Numeric(10, 7), nullable=False)
     lon: Mapped[Decimal] = mapped_column(Numeric(10, 7), nullable=False)
+
+    rent: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="BDT")
+    number_of_bedrooms: Mapped[int] = mapped_column(Integer, nullable=False)
+    number_of_bathrooms: Mapped[int] = mapped_column(Integer, nullable=False)
     
     policy: Mapped[dict[str, list[str]]] = mapped_column(JSON, default=dict)
     amenity: Mapped[list[str]] = mapped_column(JSON, default=list)

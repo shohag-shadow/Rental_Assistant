@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rent Assist</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main id="auth-view" class="auth-view">
+      <section class="auth-card">
+        <h1>Rent&nbsp;Assist</h1>
+        <p class="muted">
+          Ask about rental homes by city, bedrooms and monthly budget.
+        </p>
+
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" data-tab="login" type="button">Log in</button>
+          <button class="tab" data-tab="signup" type="button">Sign up</button>
+        </div>
+
+        <form id="login-form" class="form" novalidate>
+          <label>
+            Username
+            <input name="username" autocomplete="username" required />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </label>
+          <button class="btn btn-primary" type="submit">Log in</button>
+        </form>
+
+        <form id="signup-form" class="form is-hidden" novalidate>
+          <label>
+            Full name
+            <input name="full_name" autocomplete="name" />
+          </label>
+          <label>
+            Username
+            <input name="username" autocomplete="username" required />
+          </label>
+          <label>
+            Email
+            <input name="email" type="email" autocomplete="email" required />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              minlength="6"
+              autocomplete="new-password"
+              required
+            />
+          </label>
+          <button class="btn btn-primary" type="submit">Create account</button>
+        </form>
+
+        <p id="auth-error" class="error is-hidden" role="alert"></p>
+      </section>
+    </main>
+
+    <main id="app-view" class="app-view is-hidden">
+      <aside class="sidebar">
+        <header class="sidebar-head">
+          <span class="brand">Rent Assist</span>
+          <button id="logout-btn" class="btn btn-ghost" type="button">Log out</button>
+        </header>
+
+        <button id="new-chat-btn" class="btn btn-primary new-chat" type="button">
+          + New chat
+        </button>
+
+        <nav id="chat-list" class="chat-list" aria-label="Your chats"></nav>
+        <p id="user-label" class="user-label"></p>
+      </aside>
+
+      <section class="chat">
+        <header class="chat-head">
+          <h2 id="chat-title">Select a chat</h2>
+          <div class="chat-actions">
+            <button id="rename-btn" class="btn btn-ghost" type="button" disabled>
+              Rename
+            </button>
+            <button
+              id="delete-btn"
+              class="btn btn-ghost danger"
+              type="button"
+              disabled
+            >
+              Delete
+            </button>
+          </div>
+        </header>
+
+        <div id="messages" class="messages" aria-live="polite">
+          <div class="empty">
+            <p>Pick a chat on the left, or start a new one.</p>
+            <p class="muted">
+              Try: “2 bedroom flat in Dhaka under 20000” or “cheapest option in
+              Chattogram”.
+            </p>
+          </div>
+        </div>
+
+        <p id="chat-error" class="error is-hidden" role="alert"></p>
+
+        <form id="composer" class="composer">
+          <textarea
+            id="message-input"
+            rows="1"
+            placeholder="Ask about rentals…"
+            required
+          ></textarea>
+          <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

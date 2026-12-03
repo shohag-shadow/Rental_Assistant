@@ -5,7 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from langchain_core.runnables import RunnableConfig
-from assistant.agent import agent
+from assistant.agent import get_agent
 from api.auth.security import get_current_user
 from api.models.chat.model import Chat
 from api.models.chat.schema import (
@@ -18,7 +18,7 @@ from api.models.chat.schema import (
     MessageItem,
 )
 from api.models.user.model import User
-from database.db import checkpointer, get_db
+from database.db import get_checkpointer, get_db
 from assistant.usercontext import UserContext
 
 router = APIRouter(prefix="/chats", tags=["Chats"])
@@ -79,13 +79,12 @@ async def get_chat_history(
     chat = await _get_user_chat(thread_id, current_user.id, db)
 
     config: RunnableConfig = {
-    "configurable": {
-        "thread_id": chat.thread_id,
-        "user_id": str(current_user.id),
-        "db_session": db,
+        "configurable": {
+            "thread_id": chat.thread_id,
+            "user_id": str(current_user.id),
+        }
     }
-}
-    state_snapshot = await agent.aget_state(config)
+    state_snapshot = await get_agent().aget_state(config)
 
     raw_messages = state_snapshot.values.get("messages", []) if state_snapshot.values else []
     formatted_messages: list[MessageItem] = []
@@ -123,14 +122,13 @@ async def send_message(
     chat = await _get_user_chat(thread_id, current_user.id, db)
 
     config: RunnableConfig = {
-    "configurable": {
-        "thread_id": chat.thread_id,
-        "user_id": str(current_user.id),
-        "db_session": db,
-        }   
+        "configurable": {
+            "thread_id": chat.thread_id,
+            "user_id": str(current_user.id),
+        }
     }
 
-    result = await agent.ainvoke(
+    result = await get_agent().ainvoke(
         {"messages": [HumanMessage(content=payload.content)]},
         config=config,
         context=UserContext(user_id=str(current_user.id)),
@@ -164,7 +162,7 @@ async def delete_chat(
 ):
     chat = await _get_user_chat(thread_id, current_user.id, db)
 
-    await checkpointer.adelete_thread(chat.thread_id)
+    await get_checkpointer().adelete_thread(chat.thread_id)
 
     await db.delete(chat)
     await db.commit()

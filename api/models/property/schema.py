@@ -19,6 +19,11 @@ class PropertyBase(BaseModel):
         Field(ge=-180, le=180, max_digits=10, decimal_places=7, examples=["90.4125180"]),
     ]
 
+    rent: int = Field(..., ge=0, examples=[25000])
+    currency: str = Field(default="BDT", min_length=1, max_length=10, examples=["BDT"])
+    number_of_bedrooms: int = Field(..., ge=0, le=100, examples=[2])
+    number_of_bathrooms: int = Field(..., ge=0, le=100, examples=[2])
+
     policy: dict[str, list[str]] = Field(
         default_factory=dict,
         examples=[{"house_rules": ["No smoking", "No pets"], "check_in": ["After 2 PM"]}],
@@ -48,8 +53,13 @@ class PropertyUpdate(BaseModel):
         Decimal | None,
         Field(default=None, ge=-180, le=180, max_digits=10, decimal_places=7),
     ]
+    rent: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=1, max_length=10)
+    number_of_bedrooms: int | None = Field(default=None, ge=0, le=100)
+    number_of_bathrooms: int | None = Field(default=None, ge=0, le=100)
     policy: dict[str, list[str]] | None = None
     amenity: list[str] | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=1000)
 
 
 class PropertyResponse(PropertyBase):

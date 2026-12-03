@@ -372,10 +372,43 @@ function showEmptyMessages() {
   messagesEl.append(empty);
 }
 
+function escapeHtml(text) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// Assistant replies are Markdown. Raw HTML is escaped first so model output
+// (or a prompt-injected reply) cannot inject markup into the page.
+function renderMarkdown(text) {
+  if (!window.marked) return escapeHtml(text);
+  return window.marked.parse(escapeHtml(text), { gfm: true, breaks: true });
+}
+
 function addBubble(role, text, extraClass) {
   const bubble = document.createElement("div");
   bubble.className = `bubble ${role}${extraClass ? ` ${extraClass}` : ""}`;
-  bubble.textContent = text;
+
+  if (role === "assistant" && extraClass !== "typing") {
+    bubble.innerHTML = renderMarkdown(text);
+
+    // Keep wide tables scrollable instead of stretching the bubble.
+    bubble.querySelectorAll("table").forEach((table) => {
+      const wrap = document.createElement("div");
+      wrap.className = "table-scroll";
+      table.replaceWith(wrap);
+      wrap.append(table);
+    });
+
+    bubble.querySelectorAll("a").forEach((link) => {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    });
+  } else {
+    bubble.textContent = text;
+  }
+
   messagesEl.append(bubble);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return bubble;

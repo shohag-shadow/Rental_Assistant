@@ -33,3 +33,5 @@ Interactive API docs live at http://127.0.0.1:8000/docs.
   directly, so listings must be seeded before searching.
 - Long-term preferences (preferred city) live in the LangGraph Postgres store;
   chat history lives in the checkpointer tables.
+- Assistant replies are rendered as Markdown (GFM tables, lists, code) with
+  `marked`, vendored at `frontend/vendor/marked.min.js` so the UI needs no CDN.

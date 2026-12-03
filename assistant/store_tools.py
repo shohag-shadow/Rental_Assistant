@@ -2,8 +2,8 @@ from typing import Any
 from langchain.tools import ToolRuntime, tool
 from langgraph.types import Command
 from langchain.messages import ToolMessage
-from state import RentalPropertyState
-from usercontext import UserContext
+from assistant.state import RentalPropertyState
+from assistant.usercontext import UserContext
 
 @tool
 def save_preferred_city(city: str, runtime: ToolRuntime[UserContext, RentalPropertyState]) -> str:

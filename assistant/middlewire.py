@@ -4,10 +4,10 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AnyMessage, RemoveMessage, SystemMessage, trim_messages
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.runtime import Runtime
-from config import llm
-from state import RentalPropertyState
-from system_promt import BASE_SYSTEM_PROMPT
-from usercontext import UserContext
+from assistant.config import llm
+from assistant.state import RentalPropertyState
+from assistant.system_promt import BASE_SYSTEM_PROMPT
+from assistant.usercontext import UserContext
 
 SUMMARY_HEADER = "\n\n### Earlier Conversation Summary\n"
 

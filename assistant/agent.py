@@ -1,14 +1,11 @@
 from langchain.agents import create_agent
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.store.memory import InMemoryStore
-from config import llm
-from middlewire import SummarizeAndTrimMiddleware
-from state import RentalPropertyState
-from tools import tools
-from usercontext import UserContext
 
-checkpointer = InMemorySaver()
-store = InMemoryStore()
+from assistant.config import llm
+from database.db import checkpointer, store
+from assistant.middlewire import SummarizeAndTrimMiddleware
+from assistant.state import RentalPropertyState
+from assistant.tools import tools
+from assistant.usercontext import UserContext
 
 agent = create_agent(
     model=llm,

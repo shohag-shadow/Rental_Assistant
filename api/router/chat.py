@@ -1,7 +1,13 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from langchain_core.runnables import RunnableConfig
@@ -69,6 +75,33 @@ async def list_chats(
     return result.scalars().all()
 
 
+async def _load_thread_messages(agent: Any, config: RunnableConfig) -> list[AnyMessage]:
+    """Rebuild the whole conversation from the thread's checkpoint history.
+
+    ``SummarizeAndTrimMiddleware`` replaces ``state["messages"]`` every turn with
+    the running summary plus the trimmed tail, so the newest checkpoint no longer
+    holds older turns. Those turns are still stored in earlier checkpoints, so
+    walk them oldest to newest and keep the first occurrence of each message.
+    """
+    collected: list[AnyMessage] = []
+    seen: set[str] = set()
+
+    snapshots = [snapshot async for snapshot in agent.aget_state_history(config)]
+    for snapshot in reversed(snapshots):
+        values = snapshot.values or {}
+        for message in values.get("messages", []):
+            # System prompts are rebuilt on every turn; the old copies are noise.
+            if isinstance(message, SystemMessage):
+                continue
+            key = message.id or f"{message.type}:{message.content}"
+            if key in seen:
+                continue
+            seen.add(key)
+            collected.append(message)
+
+    return collected
+
+
 # --- 3. Load Full Message History from LangGraph Checkpointer ---
 @router.get("/{thread_id}", response_model=ChatHistoryResponse)
 async def get_chat_history(
@@ -84,9 +117,10 @@ async def get_chat_history(
             "user_id": str(current_user.id),
         }
     }
-    state_snapshot = await get_agent().aget_state(config)
+    agent = get_agent()
+    state_snapshot = await agent.aget_state(config)
 
-    raw_messages = state_snapshot.values.get("messages", []) if state_snapshot.values else []
+    raw_messages = await _load_thread_messages(agent, config)
     formatted_messages: list[MessageItem] = []
 
     for msg in raw_messages:
@@ -108,6 +142,9 @@ async def get_chat_history(
         thread_id=chat.thread_id,
         title=chat.title,
         messages=formatted_messages,
+        context_full=bool(state_snapshot.values.get("context_full", False))
+        if state_snapshot.values
+        else False,
     )
 
 
@@ -135,7 +172,11 @@ async def send_message(
     )
 
     reply_text = str(result["messages"][-1].content)
-    return ChatTurnResponse(thread_id=chat.thread_id, reply=reply_text)
+    return ChatTurnResponse(
+        thread_id=chat.thread_id,
+        reply=reply_text,
+        context_full=bool(result.get("context_full", False)),
+    )
 
 
 # --- 5. Rename a Chat Thread ---

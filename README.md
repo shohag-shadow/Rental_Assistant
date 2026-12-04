@@ -30,7 +30,14 @@ Interactive API docs live at http://127.0.0.1:8000/docs.
 - `database/import_data.py` upserts by `property_id`, so it is safe to re-run and
   it refreshes rent, currency and bedroom counts after schema changes.
 - The assistant's tools (`assistant/tools.py`) query the `rental_property` table
-  directly, so listings must be seeded before searching.
+  directly, so listings must be seeded before searching. `search_properties` is
+  paged (10 per page): page 1 lists results and subsequent pages are fetched with
+  `page=2`, `3`, ... reusing the criteria stored in state, so "show me more"
+  reaches properties beyond the first page.
+- `SummarizeAndTrimMiddleware` trims old turns and summarizes them. When only one
+  message survives trimming and a summary exists, the thread is marked
+  `context_full` in state and a "CONTEXT FULL" marker is added to the system
+  prompt for the rest of the conversation.
 - Long-term search criteria (city, bedrooms, max rent, currency, country) live in
   the LangGraph Postgres store and are re-injected into the system prompt on every
   turn. `save_search_preferences` merges new values into the saved set, and calling

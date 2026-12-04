@@ -4,7 +4,10 @@ from langchain.agents import create_agent
 
 from assistant.config import llm
 from database.db import get_checkpointer, get_store
-from assistant.middlewire import SummarizeAndTrimMiddleware
+from assistant.middlewire import (
+    SummarizeAndTrimMiddleware,
+    ToolCallValidationMiddleware,
+)
 from assistant.state import RentalPropertyState
 from assistant.tools import tools
 from assistant.usercontext import UserContext
@@ -17,7 +20,10 @@ def get_agent():
         model=llm,
         tools=tools,
         state_schema=RentalPropertyState,
-        middleware=[SummarizeAndTrimMiddleware(max_tokens=500)],
+        middleware=[
+            SummarizeAndTrimMiddleware(max_tokens=500),
+            ToolCallValidationMiddleware(),
+        ],
         checkpointer=get_checkpointer(),
         store=get_store(),
         context_schema=UserContext,

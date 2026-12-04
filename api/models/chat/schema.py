@@ -39,8 +39,10 @@ class ChatHistoryResponse(BaseModel):
     thread_id: str
     title: str
     messages: list[MessageItem]
+    context_full: bool = False
 
 
 class ChatTurnResponse(BaseModel):
     thread_id: str
     reply: str
+    context_full: bool = False

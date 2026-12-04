@@ -111,6 +111,16 @@
 
         <p id="chat-error" class="error is-hidden" role="alert"></p>
 
+        <div id="context-full" class="context-full is-hidden">
+          <p class="context-full-note">
+            This conversation has reached its context limit, so no more messages
+            can be sent here. Start a new conversation to keep going.
+          </p>
+          <button id="context-full-new-chat" class="btn btn-primary" type="button">
+            + Create new conversation
+          </button>
+        </div>
+
         <form id="composer" class="composer">
           <textarea
             id="message-input"

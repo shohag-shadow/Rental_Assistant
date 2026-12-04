@@ -8,6 +8,7 @@ const state = {
   chats: [],
   activeThread: null,
   sending: false,
+  contextFull: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ const messagesEl = $("messages");
 const chatListEl = $("chat-list");
 const chatTitleEl = $("chat-title");
 const composer = $("composer");
+const contextFullEl = $("context-full");
 const messageInput = $("message-input");
 const sendBtn = $("send-btn");
 const renameBtn = $("rename-btn");
@@ -103,6 +105,14 @@ function setSending(isSending) {
   messageInput.disabled = isSending;
 }
 
+// A full conversation cannot accept more messages, so the composer is replaced
+// by a prompt to start a fresh one.
+function setContextFull(isFull) {
+  state.contextFull = isFull;
+  composer.classList.toggle("is-hidden", isFull);
+  contextFullEl.classList.toggle("is-hidden", !isFull);
+}
+
 /* ---------------- Auth views ---------------- */
 
 function showAuth() {
@@ -111,6 +121,7 @@ function showAuth() {
   state.user = null;
   state.chats = [];
   state.activeThread = null;
+  setContextFull(false);
 }
 
 function showApp() {
@@ -342,6 +353,7 @@ async function deleteChat(chat) {
       chatTitleEl.textContent = "Select a chat";
       showEmptyMessages();
       setChatActionsEnabled(false);
+      setContextFull(false);
     }
     renderChats();
   } catch (error) {
@@ -435,6 +447,7 @@ async function openChat(chat) {
   state.activeThread = chat.thread_id;
   chatTitleEl.textContent = chat.title;
   setChatActionsEnabled(true);
+  setContextFull(false);
   renderChats();
 
   messagesEl.replaceChildren();
@@ -444,16 +457,18 @@ async function openChat(chat) {
     const history = await api(`/chats/${chat.thread_id}`);
     chatTitleEl.textContent = history.title || chat.title;
     renderMessages(history.messages || []);
+    setContextFull(Boolean(history.context_full));
   } catch (error) {
     loading.remove();
     showError(chatError, error.message);
     showEmptyMessages();
+    setContextFull(false);
   }
 }
 
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!state.activeThread || state.sending) return;
+  if (!state.activeThread || state.sending || state.contextFull) return;
 
   const text = messageInput.value.trim();
   if (!text) return;
@@ -474,6 +489,7 @@ composer.addEventListener("submit", async (event) => {
     });
     typing.remove();
     addBubble("assistant", turn.reply || "(empty reply)");
+    setContextFull(Boolean(turn.context_full));
   } catch (error) {
     typing.remove();
     showError(chatError, error.message);
@@ -510,6 +526,7 @@ async function bootApp() {
     } else {
       showEmptyMessages();
       setChatActionsEnabled(false);
+      setContextFull(false);
       chatTitleEl.textContent = "Select a chat";
     }
     autoGrow();
@@ -521,6 +538,10 @@ async function bootApp() {
 }
 
 $("new-chat-btn").addEventListener("click", () => {
+  createChat().catch((error) => showError(chatError, error.message));
+});
+
+$("context-full-new-chat").addEventListener("click", () => {
   createChat().catch((error) => showError(chatError, error.message));
 });
 

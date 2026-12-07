@@ -39,7 +39,7 @@ TOOL_CALL_CORRECTION = (
 class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContext]):
     state_schema = RentalPropertyState
 
-    def __init__(self, max_tokens: int = 500):
+    def __init__(self, max_tokens: int = 1000):
         super().__init__()
         self.max_tokens = max_tokens
 
@@ -80,8 +80,8 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
                 f"""You are a summary assistant for rental property AI.
                 Summarize the messages in a conversation following the AI's system prompt and messages.
                 Return only the new summary that will replace the previous summary.
+                You dont need to store relult of previous search.You just need to keep what the user wants based one these data:
 
-                agent_system_prompt: {BASE_SYSTEM_PROMPT}
                 previous_summary: {summary or "No previous summary exists"}
                 messages: {json.dumps(serialized_removed)}
                 """

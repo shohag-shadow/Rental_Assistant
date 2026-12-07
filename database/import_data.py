@@ -7,7 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from api.models.property.model import Property
 from api.models.property.schema import PropertyCreate
-from database.embedding import add_property_embedding
+from database.embedding import add_property_embedding,add_policy_and_license_embedding
+from langchain_community.document_loaders import TextLoader,PyPDFLoader
 
 async def load_and_seed_properties(json_path: str = "app_data/properties.json") -> None:
     # Imported here because database.db builds its async checkpointer from the
@@ -70,5 +71,17 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
     await add_property_embedding(rows)
 
 
+async def load_license_and_agreement(json_path:str="app_data") -> None:
+    
+    license_file_path=json_path+"/license_agreement.txt"
+    policy_file_path=json_path+"/privacy_policy.pdf"
+    license_docs = TextLoader(license_file_path).load()
+    policy_docs = PyPDFLoader(policy_file_path).load()
+    await add_policy_and_license_embedding(policy_docs,license_docs)
+
+async def main():
+    await load_and_seed_properties()
+    await load_license_and_agreement()
+
 if __name__ == "__main__":
-    asyncio.run(load_and_seed_properties())
+    asyncio.run(main())

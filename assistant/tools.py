@@ -13,7 +13,7 @@ PAGE_SIZE = 10
 from assistant.store_tools import get_search_preferences, save_search_preferences
 from api.models.property.model import Property
 from database.db import AsyncSessionLocal
-
+from assistant.embedding_tools import semantic_search_properties,search_app_policy_and_license
 
 def _summary(prop: Property) -> str:
     """One-line property description used inside tool messages."""
@@ -262,9 +262,11 @@ get_minimum_priced_property.handle_tool_error = True
 
 
 tools = [
+    semantic_search_properties,
     search_properties,
     get_property_details,
     get_minimum_priced_property,
     get_search_preferences,
     save_search_preferences,
+    search_app_policy_and_license
 ]

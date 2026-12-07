@@ -21,7 +21,7 @@ def get_agent():
         tools=tools,
         state_schema=RentalPropertyState,
         middleware=[
-            SummarizeAndTrimMiddleware(max_tokens=500),
+            SummarizeAndTrimMiddleware(max_tokens=1000),
             ToolCallValidationMiddleware(),
         ],
         checkpointer=get_checkpointer(),

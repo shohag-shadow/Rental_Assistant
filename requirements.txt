@@ -20,3 +20,5 @@ langchain-huggingface
 sentence-transformers
 langchain-postgres
 langchain-text-splitters
+langchain-community
+pypdf

@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from api.models.property.model import Property
 from api.models.property.schema import PropertyCreate
-
+from database.embedding import add_property_embedding
 
 async def load_and_seed_properties(json_path: str = "app_data/properties.json") -> None:
     # Imported here because database.db builds its async checkpointer from the
@@ -67,6 +67,7 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
 
     # Dispose engine cleanly so the standalone script exits without hanging
     await engine.dispose()
+    await add_property_embedding(rows)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 services:
   shop-db:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     container_name: rental_assistant_db
     environment:
       POSTGRES_USER: app
@@ -11,7 +11,7 @@ services:
     volumes:
       - shop-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      test: ["CMD-SHELL", "pg_isready -U app -d rental_property"]
       interval: 10s
       timeout: 5s
       retries: 5

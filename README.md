@@ -68,7 +68,7 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
 
 ### Retrieval and search
 
-- **Structured SQL search** over 1,100 listings: city (case-insensitive partial
+- **Structured SQL search** over the current demo listings: city (case-insensitive partial
   match), minimum bedrooms, maximum rent, optional currency and country filters.
 - **Paged results** (10 per page) ordered by rent then `property_id`. Page 2+ reuses
   the criteria stored in graph state, so *"show me more"* works without repeating
@@ -139,8 +139,8 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
 - **Idempotent vector indexing**: chunks for the properties (or policy documents) being
   re-imported are deleted before new ones are written, so re-running the importer never
   duplicates embeddings.
-- **Seed corpus**: 1,100 listings across 38 cities in 6 countries (Bangladesh, India,
-  Sri Lanka, Nepal, Pakistan, Bhutan) and 6 currencies (BDT, INR, LKR, NPR, PKR, BTN).
+- **Seed corpus**: demo listings in `app_data/properties.json`, plus the privacy policy
+  and license agreement.
 
 ---
 
@@ -468,7 +468,7 @@ password 8–128 characters; valid email; `full_name` ≤ 100 characters.
 
 ```
 app_data/
-├── properties.json        # 1,100 listings (validated by PropertyCreate)
+├── properties.json        # Demo listings (validated by PropertyCreate)
 ├── privacy_policy.pdf     # embedded as type="privacy"
 └── license_agreement.txt  # embedded as type="license"
 ```
@@ -623,13 +623,14 @@ brand-new database, skip this reset and seed data normally in the next step.
 python -m database.rebuild_embeddings --confirm
 ```
 
-The command verifies the API key and database first, then drops the
-`langchain_pg_embedding` and `langchain_pg_collection` tables and rebuilds embeddings
-from the existing rental-property rows and policy/license files. It drops all PGVector
-collections in those shared tables (this app uses one); it does not delete users, chats,
-or rental-property records. Run it during a maintenance window: semantic search is
-unavailable while vectors are being rebuilt. If embedding fails partway through, fix
-the reported issue and rerun the command.
+The command validates the files and API first, then replaces `rental_property` with the
+valid records in `app_data/properties.json`, drops the old PGVector tables, and rebuilds
+vectors from the current property and policy/license data. It removes listings not in
+the JSON but preserves users and chats. It refuses to clear data if the planned rebuild
+needs more than 900 inputs, leaving headroom under the 1,000/day Free Tier limit.
+Gemini requests are also throttled to 90 inputs per rolling minute. Run during a
+maintenance window: semantic search is unavailable while vectors are rebuilding. For
+the current reduced demo data, expect roughly 7 minutes after the daily quota resets.
 
 ### 7. Import property data
 

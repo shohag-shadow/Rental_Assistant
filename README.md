@@ -251,9 +251,8 @@ Then open:
 
 > The first import downloads the embedding model (~90 MB) and embeds all 1,100
 > listings, so it takes a minute or two. Both the SQL rows and the vector chunks are
-> required — search tools query them, not the JSON file.
->
-> The model is loaded lazily on first use, so app startup does not wait for it.
+> required — search tools query them, not the JSON file. The web app loads the model
+> during startup so the first RAG request does not trigger a model download.
 
 ---
 
@@ -591,10 +590,14 @@ If you prefer Docker on Render: set the environment to **Docker**, keep the incl
    ```
    Database connection verified.
    LangGraph checkpoint and store tables ready.
+   Embedding model ready.
    Application startup complete.
    ```
+   On a new deployment, the first model download can lengthen startup. If the service
+   repeatedly restarts while loading it, check the Render instance's memory usage and
+   exit reason; preloading does not reduce the model's memory requirements.
 4. If startup fails, the process exits non-zero with a message naming the missing
-   variable or the connection problem.
+   variable, connection problem, or model-loading failure.
 
 ### 5. Initialize the database
 
@@ -768,9 +771,11 @@ rich formatting while removing the injection surface.
 settings are read and validated once, so the app cannot end up with a mix of hardcoded
 defaults and half-loaded environment values.
 
-**Why the embedding model is lazy.** Loading a 90 MB transformer on import made boot
-slow and tied `/health` to the Hugging Face cache. It now loads on the first semantic
-search or seeding run.
+**Why the embedding model loads during startup.** Loading the transformer on the first
+RAG request can make that request wait on a model download and initialization. The app
+loads it during startup instead, so readiness means semantic search can run without a
+cold model load. This makes startup depend on Hugging Face access unless the model
+cache is pre-populated.
 
 ---
 

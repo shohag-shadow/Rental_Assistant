@@ -5,6 +5,7 @@ creates missing tables if enabled, opens the LangGraph pool, prepares its
 tables, and compiles the agent. Shutdown closes the pools and engine.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,7 @@ from database.db import (
     reset_langgraph_clients,
     verify_connection,
 )
+from database.embedding import get_embeddings
 from database.init_db import create_application_tables
 from api import models  # noqa: F401  (registers every SQLAlchemy model on Base.metadata)
 from api.router import auth, users, chat
@@ -49,6 +51,8 @@ async def _startup() -> None:
         await get_checkpointer().setup()
         await get_store().setup()
         logger.info("LangGraph checkpoint and store tables ready.")
+        await asyncio.to_thread(get_embeddings)
+        logger.info("Embedding model ready.")
         get_agent()  # compiled once the pool is open
     except Exception:
         await langgraph_pool.close()

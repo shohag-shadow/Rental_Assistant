@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 
+import main
 from main import app
 
 
@@ -20,6 +21,40 @@ def test_liveness_endpoint():
     response = request("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_startup_warms_embedding_model(monkeypatch):
+    events = []
+
+    class Pool:
+        async def open(self, **kwargs):
+            events.append("pool")
+
+        async def close(self):
+            events.append("close")
+
+    class Client:
+        async def setup(self):
+            events.append("client")
+
+    async def verify_connection():
+        events.append("database")
+
+    async def create_application_tables():
+        events.append("schema")
+
+    monkeypatch.setattr(main, "langgraph_pool", Pool())
+    monkeypatch.setattr(main, "verify_connection", verify_connection)
+    monkeypatch.setattr(main, "create_application_tables", create_application_tables)
+    monkeypatch.setattr(main, "get_checkpointer", Client)
+    monkeypatch.setattr(main, "get_store", Client)
+    monkeypatch.setattr(main, "get_embeddings", lambda: events.append("embeddings"))
+    monkeypatch.setattr(main, "get_agent", lambda: events.append("agent"))
+    monkeypatch.setattr(main.settings, "run_schema_init", True)
+
+    asyncio.run(main._startup())
+
+    assert events.index("client") < events.index("embeddings") < events.index("agent")
 
 
 def test_frontend_is_served():

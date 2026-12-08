@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from langchain.agents import create_agent
 
-from assistant.config import llm
+from assistant.config import get_llm
 from database.db import get_checkpointer, get_store
 from assistant.middlewire import (
     SummarizeAndTrimMiddleware,
@@ -17,7 +17,7 @@ from assistant.usercontext import UserContext
 def get_agent():
     """Compile the agent once, inside the app's event loop."""
     return create_agent(
-        model=llm,
+        model=get_llm(),
         tools=tools,
         state_schema=RentalPropertyState,
         middleware=[

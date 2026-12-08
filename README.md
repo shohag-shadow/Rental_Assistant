@@ -1,6 +1,6 @@
 # Rent Assist — Conversational Rental Property Assistant
 
-A full-stack, production-shaped AI assistant for finding rental homes in South Asia.
+A full-stack AI assistant for finding rental homes in South Asia.
 It combines a **FastAPI** backend, a **LangGraph** tool-calling agent, **PostgreSQL + pgvector**
 retrieval, persistent per-user memory, and a dependency-free web UI.
 
@@ -16,11 +16,18 @@ listing data, never from thin air.
 - [Feature highlights](#feature-highlights)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
-- [Quick start](#quick-start)
+- [Quick start (local)](#quick-start-local)
 - [Configuration](#configuration)
+- [Database setup: init, migrations, seeding](#database-setup-init-migrations-seeding)
+- [Running the app](#running-the-app)
 - [API reference](#api-reference)
 - [Agent tools](#agent-tools)
 - [Data and seeding](#data-and-seeding)
+- [Docker](#docker)
+- [Deployment: Neon + Render](#deployment-neon--render)
+- [Post-deployment verification](#post-deployment-verification)
+- [Troubleshooting](#troubleshooting)
+- [Security notes](#security-notes)
 - [Design notes](#design-notes)
 - [Project structure](#project-structure)
 - [Known limitations and next steps](#known-limitations-and-next-steps)
@@ -108,7 +115,9 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
 - **History reconstruction**: because the middleware rewrites `state["messages"]` each
   turn, history is rebuilt by walking checkpoint snapshots oldest-to-newest and
   de-duplicating messages, so old turns stay visible in the UI.
-- **Auto-generated OpenAPI docs** at `/docs` and a `/health` endpoint.
+- **Operational endpoints**: `/health` (liveness) and `/health/ready` (database
+  readiness). OpenAPI docs at `/docs` are enabled outside production and disabled by
+  default when `APP_ENV=production`.
 
 ### Frontend (no build step, no CDN)
 
@@ -121,15 +130,16 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
   containers.
 - Typing indicator, auto-growing composer, `Enter` to send / `Shift+Enter` for a new
   line, and a responsive layout that collapses on mobile.
+- All requests are relative paths, so the app works unchanged behind HTTPS on a custom
+  domain or a Render hostname.
 
 ### Data pipeline
 
 - **Idempotent seeding**: validates each JSON record with Pydantic, skips invalid rows
-  with a report, and upserts by `property_id` using PostgreSQL
-  `ON CONFLICT DO UPDATE`.
-- **Vector indexing on import**: enables the `vector` extension, creates tables, and
-  embeds descriptions, amenities, and policy rules as chunked documents
-  (500-char chunks, 50-char overlap) with rich metadata.
+  with a report, and upserts by `property_id` using PostgreSQL `ON CONFLICT DO UPDATE`.
+- **Idempotent vector indexing**: chunks for the properties (or policy documents) being
+  re-imported are deleted before new ones are written, so re-running the importer never
+  duplicates embeddings.
 - **Seed corpus**: 1,100 listings across 38 cities in 6 countries (Bangladesh, India,
   Sri Lanka, Nepal, Pakistan, Bhutan) and 6 currencies (BDT, INR, LKR, NPR, PKR, BTN).
 
@@ -145,7 +155,7 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
                                 │ fetch (Bearer access token)
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │  FastAPI (main.py)                                                   │
-│  /auth  /users  /chats  /health  /docs  + static frontend mount      │
+│  /auth  /users  /chats  /health  /health/ready  + static frontend    │
 └───────────────┬───────────────────────────────┬──────────────────────┘
                 │                               │
 ┌───────────────▼──────────────┐  ┌─────────────▼──────────────────────┐
@@ -154,12 +164,12 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
 │  ┌────────────────────────┐  │  └─────────────┬──────────────────────┘
 │  │ Summarize & trim       │  │                │
 │  │ Tool-call validation   │  │  ┌─────────────▼──────────────────────┐
-│  └────────────────────────┘  │  │  PostgreSQL 17 + pgvector          │
+│  └────────────────────────┘  │  │  PostgreSQL + pgvector             │
 │  7 tools · state · store     │  │  checkpoints · long-term store     │
 └───────────────┬──────────────┘  │  vector collection: rental_listings│
                 │                 └────────────────────────────────────┘
 ┌───────────────▼──────────────────────────────────────────────────────┐
-│  LLM provider (OpenAI-compatible, configurable via .env)             │
+│  LLM provider (OpenAI-compatible, configurable via environment)       │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -176,27 +186,41 @@ POST /chats/{thread_id}/messages
   → last AIMessage returned as `reply`, plus `context_full`
 ```
 
+**Startup and shutdown** (`main.py` lifespan)
+
+```
+startup:  validate settings → SELECT 1 (fail fast with a readable error)
+        → optional CREATE TABLE IF NOT EXISTS for app models (RUN_SCHEMA_INIT)
+        → open psycopg pool → checkpointer.setup() → store.setup() → compile agent
+shutdown: clear agent → close psycopg pool → dispose SQLAlchemy engine
+```
+
 ---
 
 ## Tech stack
 
 | Layer            | Technology                                                                 |
 | ---------------- | -------------------------------------------------------------------------- |
-| API              | FastAPI, Uvicorn, Pydantic v2                                              |
+| API              | FastAPI, Uvicorn, Pydantic v2, pydantic-settings                            |
 | Agent            | LangGraph, LangChain (`create_agent`, middleware, tools, runtime)           |
 | Persistence      | PostgreSQL 17, pgvector, async SQLAlchemy 2.0, `psycopg` 3                  |
 | Agent state      | LangGraph Postgres checkpointer + Postgres long-term store                  |
 | Retrieval        | `langchain-postgres` PGVector, `sentence-transformers/all-MiniLM-L6-v2`     |
 | Documents        | `PyPDFLoader`, `TextLoader`, `RecursiveCharacterTextSplitter`               |
 | Auth             | PyJWT, `pwdlib` with Argon2                                                 |
+| Migrations       | Alembic (application tables only)                                           |
 | Frontend         | Vanilla JS, hand-written CSS, vendored `marked` (no framework, no bundler)   |
-| Infrastructure   | Docker Compose (pgvector/pg17), `.env` configuration                        |
+| Infrastructure   | Docker, Docker Compose (local dev DB), Render + Neon (production)            |
+
+Dependency versions are pinned in `requirements.txt` to the set the project is tested
+with. Alembic is included there because deployment runs migrations;
+`requirements-dev.txt` only adds the test runner.
 
 ---
 
-## Quick start
+## Quick start (local)
 
-**Prerequisites:** Python 3.11+, Docker with Compose.
+**Prerequisites:** Python 3.12, Docker with Compose.
 
 ```bash
 # 1. Start PostgreSQL with pgvector
@@ -205,15 +229,19 @@ docker compose up -d
 # 2. Create an environment and install dependencies
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
-# 3. Configure the model provider (see Configuration below)
-#    create a .env file in the project root
+# 3. Configure the app (see Configuration below)
+cp .env.example .env
+#    set MODEL / MODEL_PROVIDER / API_KEY / BASE_URL to your provider
 
-# 4. Seed listings and build the vector index
+# 4. Prepare the schema (creates tables, checkpoint/store tables, vector tables)
+python -m database.init_db
+
+# 5. Seed listings and build the vector index
 python -m database.import_data
 
-# 5. Run the app
+# 6. Run the app
 uvicorn main:app --reload
 ```
 
@@ -221,31 +249,204 @@ Then open:
 
 - **App:** http://127.0.0.1:8000 — sign up, then chat.
 - **API docs:** http://127.0.0.1:8000/docs
-- **Health:** http://127.0.0.1:8000/health
+- **Liveness:** http://127.0.0.1:8000/health
+- **Readiness:** http://127.0.0.1:8000/health/ready
 
 > The first import downloads the embedding model (~90 MB) and embeds all 1,100
 > listings, so it takes a minute or two. Both the SQL rows and the vector chunks are
 > required — search tools query them, not the JSON file.
+>
+> The model is loaded lazily on first use, so app startup does not wait for it.
 
 ---
 
 ## Configuration
 
-Settings are read from `.env` (loaded by `assistant/config.py`):
+Configuration comes from environment variables or `.env`, read by `settings.py` and
+validated at import time. A missing `DATABASE_URL`, or a missing/short JWT secret in
+production, stops the process with a clear message. `.env` is git-ignored;
+`.env.example` lists every variable.
 
-| Variable         | Default              | Purpose                                      |
-| ---------------- | -------------------- | -------------------------------------------- |
-| `MODEL`          | `openai/gpt-oss-20b` | Chat model name                              |
-| `MODEL_PROVIDER` | `openai`             | LangChain provider id                        |
-| `API_KEY`        | —                    | Provider API key                             |
-| `BASE_URL`       | —                    | Base URL for OpenAI-compatible endpoints     |
+### Runtime
 
-The model runs at `temperature=0.2` with a 10-second timeout for predictable, grounded
-answers.
+| Variable      | Default       | Purpose                                                        |
+| ------------- | ------------- | -------------------------------------------------------------- |
+| `APP_ENV`     | `development` | `development`, `production` or `test`. Production is strict.    |
+| `DEBUG`       | `false`       | Enables FastAPI debug mode. Never enable in production.         |
+| `LOG_LEVEL`   | `INFO`        | Root log level.                                                 |
+| `ENABLE_DOCS` | env-dependent | `/docs` and `/openapi.json`. Defaults to off in production.     |
 
-The database URL is fixed in `database/db.py`
-(`postgresql+psycopg://app:app@localhost:5432/rental_property`) and matches
-`docker-compose.yml`.
+### HTTP
+
+| Variable       | Default   | Purpose                                                          |
+| -------------- | --------- | ---------------------------------------------------------------- |
+| `HOST`         | `0.0.0.0` | Bind address used by the container/start command.                 |
+| `PORT`         | `8000`    | Bind port. Render injects `PORT` automatically.                   |
+| `CORS_ORIGINS` | *(empty)* | Comma-separated browser origins. Empty = same-origin only, which is correct when this app serves the frontend. |
+
+### Database
+
+| Variable                    | Default | Purpose                                                                 |
+| --------------------------- | ------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`              | —       | **Required.** `postgresql://` or `postgresql+psycopg://` URL.            |
+| `DATABASE_PASSWORD`         | —       | Optional override for the URL password; escaped safely for special characters. |
+| `DATABASE_SSLMODE`          | —       | Applied as `?sslmode=...` when the URL has none (Neon URLs already include it). |
+| `DATABASE_POOL_SIZE`        | `5`     | SQLAlchemy pool connections per worker.                                  |
+| `DATABASE_MAX_OVERFLOW`     | `10`    | Extra connections allowed under load.                                    |
+| `DATABASE_POOL_TIMEOUT`     | `30`    | Seconds to wait for a pooled connection.                                 |
+| `DATABASE_POOL_RECYCLE`     | `1800`  | Recycle connections after this many seconds (helps with idle proxies).   |
+| `DATABASE_CONNECT_TIMEOUT`  | `10`    | libpq connect timeout.                                                   |
+| `RUN_SCHEMA_INIT`           | `true`  | Create missing app tables at startup. Additive only; never drops or alters. |
+| `LANGGRAPH_POOL_MIN_SIZE`   | `1`     | psycopg pool for the checkpointer + store.                               |
+| `LANGGRAPH_POOL_MAX_SIZE`   | `10`    | Maximum connections for that pool.                                       |
+| `LANGGRAPH_POOL_TIMEOUT`    | `30`    | Seconds to wait for a pooled LangGraph connection.                       |
+
+`DATABASE_URL` notes:
+
+- `postgres://` and `postgresql://` are normalized to `postgresql+psycopg://`.
+- Other drivers (`asyncpg`, `psycopg2`) are rejected; the app uses psycopg 3 for both
+  SQLAlchemy and LangGraph.
+- Passwords are parsed and re-encoded through SQLAlchemy's `URL`, so `@`, `/`, `:`, `#`
+  and `%` survive intact. If a URL still will not parse, put the password in
+  `DATABASE_PASSWORD` and omit it from the URL.
+
+### Authentication
+
+| Variable                     | Default | Purpose                                              |
+| ---------------------------- | ------- | ---------------------------------------------------- |
+| `SECRET_KEY`                 | —       | Access-token signing key. **Required in production**, ≥ 32 chars. |
+| `REFRESH_SECRET_KEY`         | —       | Refresh-token signing key. Must differ from `SECRET_KEY`. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`| `15`    | Access-token lifetime.                                |
+| `REFRESH_TOKEN_EXPIRE_DAYS`  | `7`     | Refresh-token lifetime.                               |
+
+Generate secrets with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+In development, missing secrets fall back to fake defaults with a warning.
+Production refuses to start without them.
+
+### LLM and embeddings
+
+| Variable                | Default                                        | Purpose                                   |
+| ----------------------- | ---------------------------------------------- | ----------------------------------------- |
+| `MODEL`                 | `openai/gpt-oss-20b`                           | Chat model name.                          |
+| `MODEL_PROVIDER`        | `openai`                                       | LangChain provider id.                    |
+| `API_KEY`               | —                                              | Provider API key.                         |
+| `BASE_URL`              | —                                              | Base URL for OpenAI-compatible endpoints. |
+| `MODEL_TEMPERATURE`     | `0.2`                                          | Sampling temperature.                     |
+| `MODEL_TIMEOUT_SECONDS` | `10`                                           | Per-request model timeout.                |
+| `EMBEDDING_MODEL`       | `sentence-transformers/all-MiniLM-L6-v2`       | Embedding model (must match the indexed data). |
+| `EMBEDDING_DEVICE`      | `cpu`                                          | `cpu` or `cuda`.                          |
+| `VECTOR_COLLECTION`     | `rental_listings`                              | pgvector collection name.                 |
+| `EMBEDDING_CHUNK_SIZE`  | `500`                                          | Characters per chunk.                     |
+| `EMBEDDING_CHUNK_OVERLAP`| `50`                                          | Chunk overlap.                            |
+| `SEED_DATA_DIR`         | `app_data`                                     | Directory with the seed files.            |
+
+> Changing `EMBEDDING_MODEL` or the chunk settings requires re-indexing: run
+> `python -m database.import_data` again, or reset the collection for a full rebuild.
+
+---
+
+## Database setup: init, migrations, seeding
+
+Schema setup and data import are separate. The web server only runs the optional
+`CREATE TABLE IF NOT EXISTS` for application models, which adds missing tables and
+never touches existing ones.
+
+### 1. Initialize a fresh database
+
+```bash
+python -m database.init_db
+```
+
+It verifies the connection, enables the `vector` extension, creates the application
+tables (`users`, `chats`, `rental_property`), creates LangGraph's checkpoint and store
+tables, and creates the pgvector tables and the `rental_listings` collection. Every
+step is additive and can be re-run. To inspect without changing anything:
+
+```bash
+python -m database.init_db --check
+```
+
+### 2. Migrations (Alembic)
+
+Alembic tracks the application tables only. LangGraph and pgvector tables are created
+by their own libraries, so they are left out of the migrations.
+
+```bash
+alembic upgrade head     # apply migrations (fresh database, or after a schema change)
+alembic current          # show the applied revision
+alembic check            # confirm models and database agree
+```
+
+**A database created before Alembic was added** already matches the baseline
+migration, so mark it as current instead of re-creating anything:
+
+```bash
+alembic stamp head
+```
+
+That writes one `alembic_version` row and changes no other data.
+
+To create a new migration after changing a model:
+
+```bash
+alembic revision --autogenerate -m "add foo column"
+# review the generated file in alembic/versions/, then:
+alembic upgrade head
+```
+
+`RUN_SCHEMA_INIT` also creates missing tables at startup, but migrations remain the
+source of truth for schema changes, so run `alembic upgrade head` during deploy.
+
+### 3. Import property data
+
+```bash
+python -m database.import_data
+```
+
+- Validates each record with `PropertyCreate`; invalid rows are reported and skipped.
+- Upserts by `property_id` (`ON CONFLICT DO UPDATE`), so re-running refreshes rows
+  instead of duplicating them.
+- Re-embeds every property and replaces its existing chunks, so the vector index has
+  no duplicates.
+- Also embeds `privacy_policy.pdf` and `license_agreement.txt`, replacing the old
+  policy/license chunks.
+
+Useful flags:
+
+```bash
+python -m database.import_data --skip-vectors     # SQL rows only (fast, no model)
+python -m database.import_data --properties-only  # skip the policy documents
+python -m database.import_data --policies-only    # re-index policy documents only
+```
+
+`SEED_DATA_DIR`, `--file` and `--data-dir` override the input location. Relative paths
+are resolved against the project root. The app never runs this on startup.
+
+---
+
+## Running the app
+
+### Development
+
+```bash
+uvicorn main:app --reload
+```
+
+### Production (bare process)
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'
+```
+
+No `--reload`, binds `0.0.0.0`, honours the platform `PORT`, and trusts the reverse
+proxy so redirects/URLs are generated as HTTPS. Multiple workers are possible
+(`--workers 2`) once the database connection budget is checked
+(`DATABASE_POOL_SIZE + DATABASE_MAX_OVERFLOW` per worker).
 
 ---
 
@@ -264,11 +465,15 @@ The database URL is fixed in `database/db.py`
 | `POST`   | `/chats/{thread_id}/messages` | Send a message, get the assistant reply            |
 | `PATCH`  | `/chats/{thread_id}`        | Rename a chat                                        |
 | `DELETE` | `/chats/{thread_id}`        | Delete a chat and its checkpoints                    |
-| `GET`    | `/health`                   | Liveness probe                                       |
+| `GET`    | `/health`                   | Liveness probe (no database access)                  |
+| `GET`    | `/health/ready`             | Readiness probe (`SELECT 1`; `503` when unreachable)  |
 
 All `/chats` and `/users` routes require `Authorization: Bearer <access_token>`.
 Access tokens live 15 minutes; the frontend silently refreshes and retries once on
 `401`.
+
+Signup validation: username 3–50 characters of letters, digits, `.`, `_`, `-`;
+password 8–128 characters; valid email; `full_name` ≤ 100 characters.
 
 ---
 
@@ -295,18 +500,270 @@ app_data/
 └── license_agreement.txt  # embedded as type="license"
 ```
 
-`python -m database.import_data`:
-
-1. Enables the `vector` extension and creates tables.
-2. Validates every record with `PropertyCreate`; invalid rows are reported and skipped.
-3. Upserts by `property_id` (`ON CONFLICT DO UPDATE`), so re-running refreshes rent,
-   currency, and room counts after schema changes.
-4. Builds the `rental_listings` vector collection from description, amenities, and
-   policy chunks, each tagged with `property_id`, city, bedrooms, bathrooms, rent, and
-   a `type` (`details` / `amenities` / `policy`).
-
 The structured columns power `search_properties`; the vectors power
 `semantic_search_properties`. The app assumes both have been seeded.
+
+---
+
+## Docker
+
+The image contains the API, frontend assets and seed data. It does not include
+PostgreSQL; point `DATABASE_URL` at a managed database.
+
+```bash
+docker build -t rent-assist .
+docker run --rm -p 8000:8000 --env-file .env rent-assist
+```
+
+Notes:
+
+- Runs as non-root user `app` (UID 10001).
+- `python:3.12-slim-bookworm` plus `libgomp1` for the CPU build of torch.
+- `.dockerignore` keeps `.env`, `.git`, the virtualenv and tests out of the image.
+- `HEALTHCHECK` hits `/health` (liveness), so a database hiccup will not restart the
+  container.
+- The model cache lives in `/home/app/.cache/huggingface`. Bake it in or mount a volume
+  to skip the first-use download.
+
+Local development database only (not required in production):
+
+```bash
+docker compose up -d     # pgvector/pgvector:pg17 on localhost:5432
+```
+
+---
+
+## Deployment: Neon + Render
+
+Target architecture: **Render** runs the FastAPI app (which also serves the frontend);
+**Neon** provides PostgreSQL with pgvector.
+
+### 1. Create the hosted PostgreSQL database (Neon)
+
+1. Create a Neon project and database (the default `neondb` is fine).
+2. In **Dashboard → Connect**, copy the connection string. It looks like:
+   ```
+   postgresql://USER:PASSWORD@ep-cool-name-123456.region.aws.neon.tech/neondb?sslmode=require
+   ```
+3. Add the psycopg driver marker so SQLAlchemy uses the async psycopg 3 dialect:
+   ```
+   postgresql+psycopg://USER:PASSWORD@ep-cool-name-123456.region.aws.neon.tech/neondb?sslmode=require
+   ```
+   (`postgresql://` is also accepted and normalized automatically.)
+4. Keep the pooled connection string for the app; use the direct (non-pooled)
+   string for one-off schema commands if the pooled endpoint rejects DDL.
+
+### 2. Enable pgvector
+
+`python -m database.init_db` runs `CREATE EXTENSION IF NOT EXISTS vector`. If you
+prefer to do it manually, run once against the Neon database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+The Neon database owner has the required privilege. Verify with:
+
+```sql
+SELECT extname FROM pg_extension WHERE extname = 'vector';
+```
+
+### 3. Set environment variables in Render
+
+Create a **Web Service** from your GitHub repository and configure:
+
+| Key | Value |
+| --- | ----- |
+| `APP_ENV` | `production` |
+| `DATABASE_URL` | `postgresql+psycopg://...neon.tech/neondb?sslmode=require` |
+| `SECRET_KEY` | 48+ random characters |
+| `REFRESH_SECRET_KEY` | 48+ different random characters |
+| `API_KEY` | your LLM provider key |
+| `MODEL` | e.g. `openai/gpt-oss-20b` |
+| `MODEL_PROVIDER` | e.g. `openai` |
+| `BASE_URL` | provider base URL (if required) |
+| `PYTHON_VERSION` | `3.12.3` (or your pinned 3.12 patch) |
+| `RUN_SCHEMA_INIT` | `true` (or `false` once migrations are the only path) |
+
+Optional: `LOG_LEVEL`, `EMBEDDING_MODEL`, `DATABASE_POOL_SIZE`,
+`DATABASE_MAX_OVERFLOW`, `CORS_ORIGINS` (only if you host the frontend elsewhere).
+
+**Build command**
+
+```bash
+pip install -r requirements.txt
+```
+
+**Start command**
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+```
+
+Render terminates TLS and forwards `X-Forwarded-*`; `--proxy-headers` makes the app
+aware it is served over HTTPS. `$PORT` is injected by Render.
+
+**Health check path:** `/health` (liveness). Use `/health/ready` for a stricter check
+that includes database connectivity.
+
+If you prefer Docker on Render: set the environment to **Docker**, keep the included
+`Dockerfile`, and set the health check path to `/health`. The `CMD` already reads
+`$PORT`.
+
+### 4. Deploy from GitHub
+
+1. Push the repository (with `.env` untracked — see Security notes).
+2. In Render, connect the repo, pick the branch, and save the service.
+3. Render installs dependencies and starts the app. Watch the logs for:
+   ```
+   Database connection verified.
+   LangGraph checkpoint and store tables ready.
+   Application startup complete.
+   ```
+4. If startup fails, the process exits non-zero with a message naming the missing
+   variable or the connection problem.
+
+### 5. Run database initialization and migrations
+
+Run these once against the hosted database, from the Render **Shell** tab (or any
+machine with the environment variables set):
+
+```bash
+python -m database.init_db --wait-seconds 60   # extension, app tables, LangGraph, pgvector
+alembic upgrade head                            # record/apply the schema baseline
+```
+
+For a database that already contains the tables (created before Alembic existed):
+
+```bash
+alembic stamp head
+```
+
+Both commands only add missing objects or a version row; no data is deleted.
+
+### 6. Import property data
+
+```bash
+python -m database.import_data
+```
+
+Expected output ends with counts of properties and chunks. Re-running is safe; it
+updates rows and replaces chunks rather than duplicating them.
+
+For a fast first deploy you can write rows first and index later:
+
+```bash
+python -m database.import_data --skip-vectors   # instant, SQL only
+python -m database.import_data --policies-only  # optional, policy documents
+```
+
+Note that semantic search returns nothing until the vectors are built.
+
+### 7. Verify the health endpoint
+
+```bash
+curl https://your-service.onrender.com/health
+# {"status":"ok"}
+
+curl https://your-service.onrender.com/health/ready
+# {"status":"ready","database":"ok"}
+```
+
+### 8. Verify authentication
+
+```bash
+curl -X POST https://your-service.onrender.com/auth/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","email":"demo@example.com","password":"demo-pass-123"}'
+
+curl -X POST https://your-service.onrender.com/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"demo-pass-123"}'
+```
+
+Then use the returned access token:
+
+```bash
+curl https://your-service.onrender.com/users/me -H "Authorization: Bearer $ACCESS"
+```
+
+Also confirm a refresh token is rejected as an access token (expect `401`).
+
+### 9. Verify structured property search
+
+Open the app, create a chat, and ask *"2 bedroom flat in Dhaka under 20000"*. The
+answer should cite real `property_id`s. Equivalently, check the data directly:
+
+```sql
+SELECT count(*) FROM rental_property;
+SELECT count(*) FROM rental_property
+ WHERE city ILIKE '%Dhaka%' AND number_of_bedrooms >= 2 AND rent <= 20000;
+```
+
+### 10. Verify semantic property search
+
+Ask *"apartment where cats are allowed with generator backup"* in a chat. The agent
+calls `semantic_search_properties`, which requires the vector index:
+
+```sql
+SELECT count(*) FROM langchain_pg_embedding;
+SELECT count(*) FROM langchain_pg_collection WHERE name = 'rental_listings';
+```
+
+If both return data and the assistant still cannot match, the embedding model was
+probably changed after indexing — re-run the importer.
+
+### 11. Verify conversation history and LangGraph persistence
+
+1. Send two messages in a chat, reload the page: both turns must reappear
+   (`GET /chats/{thread_id}` rebuilds them from checkpoints).
+2. Restart the Render service, reopen the same chat: history must still be there.
+3. Ask the assistant to remember a preference ("remember I want 2 bedrooms in Dhaka
+   under 20000"), then start a new chat and ask for "a place like before" — the saved
+   criteria should be applied.
+
+```sql
+SELECT count(*) FROM checkpoints;
+SELECT count(*) FROM store;
+```
+
+### 12. Troubleshooting checklist
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Startup: `DATABASE_URL is required` | Variable missing in Render → add it and redeploy. |
+| Startup: `Missing required production secrets` | `SECRET_KEY` / `REFRESH_SECRET_KEY` unset or < 32 chars. |
+| Startup: `cannot connect to the PostgreSQL database` | Wrong host/port/user, or Neon suspended. Check `sslmode=require`; retry with `--wait-seconds`. |
+| `password authentication failed` | Password contains special characters → set `DATABASE_PASSWORD` separately. |
+| `extension "vector" is not available` | Connected to a database that is not pgvector-enabled, or the role cannot create extensions. Use Neon (pgvector preinstalled) and the owner role. |
+| Semantic search returns nothing | Vectors not built → `python -m database.import_data`; confirm `langchain_pg_embedding` has rows. |
+| `/health` OK but `/health/ready` 503 | Database unreachable from the service; check Neon IP/SSL settings and pool limits. |
+| `prepared statement already exists` on a pooled Neon URL | Use the direct connection string for migrations, or the pooled one with psycopg defaults (already the case here). |
+| First chat request takes 60s, then works | Embedding model downloading on first use; pre-warm or mount a cache volume. |
+| `/docs` returns 404 | Expected with `APP_ENV=production`; set `ENABLE_DOCS=true` temporarily. |
+| 401 after every restart | `SECRET_KEY` changed between deploys (or multiple values across instances) — tokens are intentionally invalidated. |
+
+---
+
+## Security notes
+
+- Secrets (JWT keys, database URL, provider key) come from the environment. `.env` is
+  git-ignored and excluded from the Docker image. If a key was ever committed, rotate
+  it; removing the file from history does not invalidate the old key.
+- Argon2id password hashing (3 iterations, 64 MB, parallelism 4) with upgrades on login.
+  Signup requires at least 8 characters.
+- Access and refresh tokens use different keys and a `type` claim; refresh tokens are
+  exchanged for a new pair on every refresh.
+- Chat routes look threads up by `thread_id` and `user_id`, so another user's thread
+  returns `404`.
+- Queries use SQLAlchemy expressions or parameterized `text()`; no string-built SQL
+  except fixed identifiers.
+- Unexpected exceptions are logged and returned as `{"detail": "Internal server error"}`.
+  Debug mode and `/docs` are off by default in production.
+- CORS is off unless `CORS_ORIGINS` is set, and then limited to that list.
+- There are no upload endpoints; only the seed files in `app_data/` are read.
+- Before a public launch: rate-limit `/auth/login`, add email verification, password
+  reset and refresh-token revocation.
 
 ---
 
@@ -340,15 +797,28 @@ for the UI without a second message table.
 from documents or user prompts. Escaping HTML first, then parsing Markdown, keeps the
 rich formatting while removing the injection surface.
 
+**Why configuration lives in one settings object.** Database URL, secrets and model
+settings are read and validated once, so the app cannot end up with a mix of hardcoded
+defaults and half-loaded environment values.
+
+**Why the embedding model is lazy.** Loading a 90 MB transformer on import made boot
+slow and tied `/health` to the Hugging Face cache. It now loads on the first semantic
+search or seeding run.
+
 ---
 
 ## Project structure
 
 ```
-main.py                     # FastAPI app, lifespan (DB, checkpointer, store, agent), static mount
+main.py                     # FastAPI app, lifespan, health/readiness, static mount
+settings.py                 # centralized, validated configuration
+alembic.ini                 # migration config (URL from DATABASE_URL)
+alembic/
+├── env.py                  # async Alembic environment
+└── versions/               # baseline migration for users/chats/rental_property
 assistant/
 ├── agent.py                # create_agent: model, tools, state, middleware, checkpointer, store
-├── config.py               # LLM configuration from .env
+├── config.py               # lazy LLM client from settings
 ├── state.py                # RentalPropertyState (search + summary fields)
 ├── usercontext.py          # UserContext (user_id passed into tools)
 ├── system_promt.py         # grounding rules for the model
@@ -367,25 +837,28 @@ api/
 
 database/
 ├── db.py                   # async engine, session factory, checkpointer, store
-├── embedding.py            # PGVector store, chunking, property/policy search
-└── import_data.py          # idempotent seeding + vector indexing
+├── init_db.py              # safe, idempotent schema/extension/persistence setup
+├── embedding.py            # lazy PGVector store, chunking, property/policy search
+└── import_data.py          # idempotent seeding + idempotent vector indexing
 
 frontend/                   # index.html, app.js, styles.css, vendor/marked.min.js
 app_data/                   # seed listings, privacy policy, license agreement
-docker-compose.yml          # pgvector/pg17 with healthcheck and persistent volume
+tests/                      # settings, auth and API smoke tests (no external services)
+Dockerfile                  # production image (non-root, healthcheck, PORT-aware CMD)
+.dockerignore
+docker-compose.yml          # local pgvector/pg17 for development only
+.env.example                # every environment variable, documented
 ```
 
 ---
 
 ## Known limitations and next steps
 
-- **No automated tests** yet — the natural next step is pytest coverage for auth,
-  chat ownership, pagination, and preference merging.
-- **No migrations:** schema is created with `Base.metadata.create_all` at startup;
-  Alembic would make schema changes safer.
-- **Vector re-seeding:** rows upsert cleanly, but re-running the importer appends
-  embedding chunks. Reset the collection (or the Compose volume) to fully rebuild.
-- **No rate limiting, CORS policy, or per-user quotas** — fine for local use, needed
-  for public deployment.
-- **Single-region data:** listings are seeded JSON, not a live feed; a scraper or
-  partner API plus a scheduled re-index is the obvious production extension.
+- **Tests cover settings, tokens, health and static files only.** Chat ownership,
+  pagination, preference merging and the agent loop still need integration tests.
+- **No rate limiting or per-user quotas.**
+- **Refresh tokens are stateless** and cannot be revoked individually before they
+  expire. A token-version table would fix that.
+- **Single-region data:** listings are seeded JSON, not a live feed.
+- **Re-embedding is full-corpus:** the importer re-embeds all 1,100 listings.
+- **One embedding collection**, so changing `EMBEDDING_MODEL` requires a rebuild.

@@ -2,14 +2,13 @@ from typing import Annotated
 
 import jwt
 from fastapi import APIRouter, Body, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.db import get_db
 from api.models.user.model import User
-from api.models.user.schema import TokenPair, UserCreate, UserResponse,LoginRequest
+from api.models.user.schema import LoginRequest, TokenPair, UserCreate, UserResponse
 
 from api.auth.security import (
     ALGORITHM,

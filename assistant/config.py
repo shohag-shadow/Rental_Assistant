@@ -1,13 +1,19 @@
-from langchain.chat_models import init_chat_model
-from dotenv import load_dotenv
-import os
-load_dotenv()
+"""Chat model construction, kept lazy so imports do not need credentials."""
 
-llm=init_chat_model(
-    model=os.getenv("MODEL","openai/gpt-oss-20b"),
-    model_provider=os.getenv("MODEL_PROVIDER","openai"),
-    base_url=os.getenv("BASE_URL"),
-    api_key=os.getenv("API_KEY"),
-    temperature=0.2,
-    timeout=10
-)
+from functools import lru_cache
+
+from langchain.chat_models import init_chat_model
+
+from settings import settings
+
+
+@lru_cache(maxsize=1)
+def get_llm():
+    return init_chat_model(
+        model=settings.model,
+        model_provider=settings.model_provider,
+        base_url=settings.base_url or None,
+        api_key=settings.api_key or None,
+        temperature=settings.model_temperature,
+        timeout=settings.model_timeout_seconds,
+    )

@@ -1,3 +1,5 @@
+import logging
+
 from langchain_core.tools import ToolException, tool
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -7,6 +9,8 @@ from database.db import AsyncSessionLocal
 from api.models.property.model import Property
 
 from database.embedding import search_policy_and_license
+
+logger = logging.getLogger(__name__)
 
 def _summary(prop: Property) -> str:
     """One-line property description used inside tool messages."""
@@ -59,7 +63,7 @@ async def semantic_search_properties(
     limit: int = 10,
 ) -> str:
     """Semantically search rental properties by description, amenities, and policies, filtered by city, exact bedrooms, exact bathrooms, and maximum rent."""
-    print("semantic search used")
+    logger.debug("semantic_search_properties called for %s", city)
     if not query.strip() or not city.strip():
         raise ToolException("Both 'query' and 'city' must be non-empty.")
 
@@ -137,7 +141,7 @@ class AppPolicyAndLicenseInput(BaseModel):
 @tool(args_schema=AppPolicyAndLicenseInput)
 async def search_app_policy_and_license(query: str) -> str:
     """Search the app's Privacy Policy and License Agreement (Terms of Use) to answer questions about user privacy, data usage, permissions, or licensing terms."""
-    print("policy and agrrement search used")
+    logger.debug("search_app_policy_and_license called")
     if not query.strip():
         raise ToolException("Search query cannot be empty.")
 

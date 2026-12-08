@@ -1,24 +1,41 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-fastapi
-uvicorn[standard]
-sqlalchemy[asyncio]>=2.0
-psycopg[binary]
-psycopg-pool
-greenlet
-pyjwt
-pwdlib[argon2]
-python-multipart
-pydantic[email]
-langchain
-langgraph
-langgraph-checkpoint-postgres
-langchain_core
-python_dotenv
-langchain-openai
+
+# Versions are pinned to the set this project is developed and tested against.
+# Do not bump them individually: LangChain, LangGraph and LangGraph-checkpoint
+# packages are released together and are only guaranteed to work as a set.
+
+# --- Web framework ---
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+
+# --- Validation / configuration ---
+pydantic[email]==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+
+# --- Database ---
+SQLAlchemy[asyncio]==2.1.9
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
+greenlet==3.5.6
+alembic==1.20.1
+
+# --- Authentication ---
+PyJWT==2.15.1
+pwdlib[argon2]==0.4.2
+
+# --- Agent / orchestration ---
+langchain==1.5.2
+langchain-core==1.8.5
+langchain-openai==1.8.5
+langchain-community==0.4.2
+langgraph==1.2.25
+langgraph-checkpoint-postgres==3.2.1
+
+# --- Retrieval ---
+langchain-postgres==0.0.19
+langchain-huggingface==1.3.0
+langchain-text-splitters==1.2.0
+sentence-transformers==6.3.0
 torch==2.12.1+cpu
-langchain-huggingface
-sentence-transformers
-langchain-postgres
-langchain-text-splitters
-langchain-community
-pypdf
+pypdf==7.3.0

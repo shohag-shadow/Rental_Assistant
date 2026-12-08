@@ -1,3 +1,9 @@
+"""JWT handling and password hashing.
+
+Secrets and lifetimes come from settings. Access and refresh tokens use
+separate keys and a type claim.
+"""
+
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -13,12 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database.db import get_db
 from api.models.user.model import User
 from api.models.user.schema import TokenPair
+from settings import settings
 
-SECRET_KEY = "your-super-secret-key-change-this-in-production"
-REFRESH_SECRET_KEY = "your-different-refresh-secret-key-change-this"
+SECRET_KEY = settings.secret_key
+REFRESH_SECRET_KEY = settings.refresh_secret_key
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 15
-REFRESH_TOKEN_EXPIRE_DAYS = 7
+ACCESS_TOKEN_EXPIRE_MINUTES = settings.access_token_expire_minutes
+REFRESH_TOKEN_EXPIRE_DAYS = settings.refresh_token_expire_days
 
 password_hash = PasswordHash(
     (

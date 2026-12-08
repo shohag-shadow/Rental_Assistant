@@ -1,0 +1,29 @@
+# Never ship local secrets or the virtualenv inside the image.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+.git
+.gitignore
+.freebuff
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Documentation and dev-only files
+README.md
+tests
+requirements-dev.txt
+docker-compose*.yml
+Dockerfile
+.dockerignore
+*.log
+.DS_Store

@@ -1,11 +1,20 @@
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+# Usernames end up in JWT subjects and in URL-free lookups; keep them predictable.
+USERNAME_PATTERN = r"^[A-Za-z0-9_.-]{3,50}$"
 
 
 class UserCreate(BaseModel):
-    username: str
+    username: str = Field(
+        ...,
+        min_length=3,
+        max_length=50,
+        pattern=USERNAME_PATTERN,
+        description="Letters, digits, dot, dash or underscore (3-50 characters).",
+    )
     email: EmailStr
-    password: str
-    full_name: str | None = None
+    password: str = Field(..., min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=100)
 
 
 class UserResponse(BaseModel):
@@ -25,5 +34,5 @@ class TokenPair(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=50)
+    password: str = Field(..., min_length=1, max_length=128)

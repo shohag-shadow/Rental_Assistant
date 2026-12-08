@@ -11,7 +11,7 @@ from langchain_core.messages import (
 )
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.runtime import Runtime
-from assistant.config import llm
+from assistant.config import get_llm
 from assistant.state import RentalPropertyState
 from assistant.store_tools import describe_preferences, load_preferences
 from assistant.system_promt import BASE_SYSTEM_PROMPT
@@ -76,7 +76,7 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
             serialized_removed = [
                 {"role": m.type, "content": m.content} for m in removed_messages
             ]
-            new_summary_response = await llm.ainvoke(
+            new_summary_response = await get_llm().ainvoke(
                 f"""You are a summary assistant for rental property AI.
                 Summarize the messages in a conversation following the AI's system prompt and messages.
                 Return only the new summary that will replace the previous summary.

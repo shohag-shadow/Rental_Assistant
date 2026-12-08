@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 
 from api.models.property.model import Property
@@ -11,8 +12,6 @@ from database.embedding import add_property_embedding,add_policy_and_license_emb
 from langchain_community.document_loaders import TextLoader,PyPDFLoader
 
 async def load_and_seed_properties(json_path: str = "app_data/properties.json") -> None:
-    # Imported here because database.db builds its async checkpointer from the
-    # running event loop, which does not exist at module import time.
     from database.db import AsyncSessionLocal, engine
     from api.models.base import Base
 
@@ -20,8 +19,6 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
     if not file_path.exists():
         print(f"Error: File '{json_path}' not found.")
         return
-
-    # 1. Load raw JSON data
     with file_path.open("r", encoding="utf-8") as f:
         raw_items = json.load(f)
 
@@ -29,13 +26,10 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
         print("Error: JSON root must be a list of property objects.")
         return
 
-    # 2. Validate every record with Pydantic before touching the DB.
-    #    Keyed by property_id so a duplicated id in the file cannot break the upsert.
     valid_properties: dict[str, dict] = {}
     for index, item in enumerate(raw_items, start=1):
         try:
             validated = PropertyCreate(**item)
-            # model_dump() converts strings/floats into proper Decimal/dict/list types
             valid_properties[validated.property_id] = validated.model_dump()
         except ValidationError as exc:
             print(f"Skipping invalid record at index {index}:\n{exc}\n")
@@ -44,8 +38,8 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
         print("No valid records to insert.")
         return
 
-    # 3. Ensure tables exist, then insert-or-update so re-seeding is safe
     async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
 
     rows = list(valid_properties.values())
@@ -66,7 +60,6 @@ async def load_and_seed_properties(json_path: str = "app_data/properties.json") 
         await session.commit()
         print(f"Successfully inserted or updated {len(rows)} properties in PostgreSQL.")
 
-    # Dispose engine cleanly so the standalone script exits without hanging
     await engine.dispose()
     await add_property_embedding(rows)
 

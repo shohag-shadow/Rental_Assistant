@@ -80,6 +80,7 @@ class SummarizeAndTrimMiddleware(AgentMiddleware[RentalPropertyState, UserContex
                 f"""You are a summary assistant for rental property AI.
                 Summarize the messages in a conversation following the AI's system prompt and messages.
                 Return only the new summary that will replace the previous summary.
+                Keep it under 200 tokens.
                 You dont need to store relult of previous search.You just need to keep what the user wants based one these data:
 
                 previous_summary: {summary or "No previous summary exists"}

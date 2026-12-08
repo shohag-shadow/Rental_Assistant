@@ -3,7 +3,7 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_postgres import PGVector
 import asyncio
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-CONNECTION_STRING = "postgresql+psycopg://app:app@localhost:5432/rental_property"
+from database.db import DATABASE_URL
 COLLECTION_NAME = "rental_listings"
 
 print("Loading embedding model on CPU...")
@@ -13,20 +13,16 @@ embeddings = HuggingFaceEmbeddings(
     encode_kwargs={"normalize_embeddings": True},
 )
 
-vector_store = PGVector(
-    embeddings=embeddings,
-    collection_name=COLLECTION_NAME,
-    connection=CONNECTION_STRING,
-    use_jsonb=True,
-)
-
 
 vector_store = PGVector(
     embeddings=embeddings,
     collection_name=COLLECTION_NAME,
-    connection=CONNECTION_STRING,
+    connection=DATABASE_URL,
     use_jsonb=True,
+    async_mode=True,
+    create_extension=False,
 )
+
 
 splitter=RecursiveCharacterTextSplitter(
     chunk_size=500,
@@ -67,15 +63,15 @@ async def add_property_embedding(properties):
         if texts:
             documents.extend(splitter.create_documents(texts, metadatas=metadatas))
     if documents:
-        vector_store.add_documents(documents)
+        await vector_store.aadd_documents(documents)
     print(f"Added {len(properties)} properties ({len(documents)} chunks) into the vector database.")
 
 async def add_policy_and_license_embedding(policy,license):
     for document in policy: document.metadata["type"]="privacy"
-    for document in license: document.metadata["type"]="lecense"
+    for document in license: document.metadata["type"]="license"
     documents=splitter.split_documents([*license,*policy])
     if documents:
-        vector_store.add_documents(documents=documents)
+        await vector_store.aadd_documents(documents=documents)
     print(f"Added policy and license agreement in vector database")
 
 
@@ -95,7 +91,7 @@ async def search_property(
             {"rent": {"$lte": max_rent}},
         ]
     }
-    result = vector_store.similarity_search_with_relevance_scores(
+    result = await vector_store.asimilarity_search_with_relevance_scores(
         query=query,
         k=limit,
         filter=metadata_filter,
@@ -109,7 +105,7 @@ async def search_policy_and_license(query:str):
             {"type":{"$eq":"license"}}
         ]
     }
-    result=vector_store.similarity_search_with_relevance_scores(
+    result=await vector_store.asimilarity_search_with_relevance_scores(
         query=query,
         k=10,
         filter=metadata_filter

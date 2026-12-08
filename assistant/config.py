@@ -8,6 +8,6 @@ llm=init_chat_model(
     model_provider=os.getenv("MODEL_PROVIDER","openai"),
     base_url=os.getenv("BASE_URL"),
     api_key=os.getenv("API_KEY"),
-    temperature=0.4,
+    temperature=0.2,
     timeout=10
 )

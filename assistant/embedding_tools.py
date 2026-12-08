@@ -63,7 +63,6 @@ async def semantic_search_properties(
     if not query.strip() or not city.strip():
         raise ToolException("Both 'query' and 'city' must be non-empty.")
 
-    # Fetch extra chunks (limit * 3) because each property has up to 3 chunks (details, amenities, policy)
     results = await search_property(
         query=query.strip(),
         bedrooms=bedrooms,
@@ -79,7 +78,6 @@ async def semantic_search_properties(
             f"{bathrooms} bathroom(s), and rent <= {max_rent}."
         )
 
-    # Deduplicate property_ids while tracking highest relevance score and matched snippets
     best_scores: dict[str, float] = {}
     matched_reasons: dict[str, list[str]] = {}
     for doc, score in results:

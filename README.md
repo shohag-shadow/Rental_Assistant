@@ -18,14 +18,13 @@ listing data, never from thin air.
 - [Tech stack](#tech-stack)
 - [Quick start (local)](#quick-start-local)
 - [Configuration](#configuration)
-- [Database setup: init, migrations, seeding](#database-setup-init-migrations-seeding)
+- [Database setup: init and seeding](#database-setup-init-and-seeding)
 - [Running the app](#running-the-app)
 - [API reference](#api-reference)
 - [Agent tools](#agent-tools)
 - [Data and seeding](#data-and-seeding)
 - [Docker](#docker)
 - [Deployment: Neon + Render](#deployment-neon--render)
-- [Post-deployment verification](#post-deployment-verification)
 - [Troubleshooting](#troubleshooting)
 - [Security notes](#security-notes)
 - [Design notes](#design-notes)
@@ -208,13 +207,11 @@ shutdown: clear agent → close psycopg pool → dispose SQLAlchemy engine
 | Retrieval        | `langchain-postgres` PGVector, `sentence-transformers/all-MiniLM-L6-v2`     |
 | Documents        | `PyPDFLoader`, `TextLoader`, `RecursiveCharacterTextSplitter`               |
 | Auth             | PyJWT, `pwdlib` with Argon2                                                 |
-| Migrations       | Alembic (application tables only)                                           |
 | Frontend         | Vanilla JS, hand-written CSS, vendored `marked` (no framework, no bundler)   |
 | Infrastructure   | Docker, Docker Compose (local dev DB), Render + Neon (production)            |
 
 Dependency versions are pinned in `requirements.txt` to the set the project is tested
-with. Alembic is included there because deployment runs migrations;
-`requirements-dev.txt` only adds the test runner.
+with. `requirements-dev.txt` only adds the test runner.
 
 ---
 
@@ -350,7 +347,7 @@ Production refuses to start without them.
 
 ---
 
-## Database setup: init, migrations, seeding
+## Database setup: init and seeding
 
 Schema setup and data import are separate. The web server only runs the optional
 `CREATE TABLE IF NOT EXISTS` for application models, which adds missing tables and
@@ -371,36 +368,12 @@ step is additive and can be re-run. To inspect without changing anything:
 python -m database.init_db --check
 ```
 
-### 2. Migrations (Alembic)
+### 2. Schema changes
 
-Alembic tracks the application tables only. LangGraph and pgvector tables are created
-by their own libraries, so they are left out of the migrations.
-
-```bash
-alembic upgrade head     # apply migrations (fresh database, or after a schema change)
-alembic current          # show the applied revision
-alembic check            # confirm models and database agree
-```
-
-**A database created before Alembic was added** already matches the baseline
-migration, so mark it as current instead of re-creating anything:
-
-```bash
-alembic stamp head
-```
-
-That writes one `alembic_version` row and changes no other data.
-
-To create a new migration after changing a model:
-
-```bash
-alembic revision --autogenerate -m "add foo column"
-# review the generated file in alembic/versions/, then:
-alembic upgrade head
-```
-
-`RUN_SCHEMA_INIT` also creates missing tables at startup, but migrations remain the
-source of truth for schema changes, so run `alembic upgrade head` during deploy.
+There are no migrations. `Base.metadata.create_all`, run by `database.init_db` and at
+startup when `RUN_SCHEMA_INIT` is on, only creates tables that do not exist yet. It
+never alters or drops a column, so a change to an existing model needs a manual
+`ALTER TABLE` in each environment before the new code is deployed.
 
 ### 3. Import property data
 
@@ -583,7 +556,7 @@ Create a **Web Service** from your GitHub repository and configure:
 | `MODEL_PROVIDER` | e.g. `openai` |
 | `BASE_URL` | provider base URL (if required) |
 | `PYTHON_VERSION` | `3.12.3` (or your pinned 3.12 patch) |
-| `RUN_SCHEMA_INIT` | `true` (or `false` once migrations are the only path) |
+| `RUN_SCHEMA_INIT` | `true` (creates missing tables at startup) |
 
 Optional: `LOG_LEVEL`, `EMBEDDING_MODEL`, `DATABASE_POOL_SIZE`,
 `DATABASE_MAX_OVERFLOW`, `CORS_ORIGINS` (only if you host the frontend elsewhere).
@@ -623,23 +596,17 @@ If you prefer Docker on Render: set the environment to **Docker**, keep the incl
 4. If startup fails, the process exits non-zero with a message naming the missing
    variable or the connection problem.
 
-### 5. Run database initialization and migrations
+### 5. Initialize the database
 
-Run these once against the hosted database, from the Render **Shell** tab (or any
+Run this once against the hosted database, from the Render **Shell** tab (or any
 machine with the environment variables set):
 
 ```bash
-python -m database.init_db --wait-seconds 60   # extension, app tables, LangGraph, pgvector
-alembic upgrade head                            # record/apply the schema baseline
+python -m database.init_db --wait-seconds 60
 ```
 
-For a database that already contains the tables (created before Alembic existed):
-
-```bash
-alembic stamp head
-```
-
-Both commands only add missing objects or a version row; no data is deleted.
+It adds the vector extension, any missing application tables, the LangGraph tables and
+the pgvector tables. It never drops or rewrites anything, so it is safe to re-run.
 
 ### 6. Import property data
 
@@ -727,7 +694,7 @@ SELECT count(*) FROM checkpoints;
 SELECT count(*) FROM store;
 ```
 
-### 12. Troubleshooting checklist
+## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -738,10 +705,10 @@ SELECT count(*) FROM store;
 | `extension "vector" is not available` | Connected to a database that is not pgvector-enabled, or the role cannot create extensions. Use Neon (pgvector preinstalled) and the owner role. |
 | Semantic search returns nothing | Vectors not built → `python -m database.import_data`; confirm `langchain_pg_embedding` has rows. |
 | `/health` OK but `/health/ready` 503 | Database unreachable from the service; check Neon IP/SSL settings and pool limits. |
-| `prepared statement already exists` on a pooled Neon URL | Use the direct connection string for migrations, or the pooled one with psycopg defaults (already the case here). |
+| `prepared statement already exists` on a pooled Neon URL | Use the direct connection string for setup commands, or the pooled one with psycopg defaults (already the case here). |
 | First chat request takes 60s, then works | Embedding model downloading on first use; pre-warm or mount a cache volume. |
 | `/docs` returns 404 | Expected with `APP_ENV=production`; set `ENABLE_DOCS=true` temporarily. |
-| 401 after every restart | `SECRET_KEY` changed between deploys (or multiple values across instances) — tokens are intentionally invalidated. |
+| 401 after every restart | `SECRET_KEY` changed between deploys, or differs across instances. Existing tokens stop verifying. |
 
 ---
 
@@ -812,10 +779,6 @@ search or seeding run.
 ```
 main.py                     # FastAPI app, lifespan, health/readiness, static mount
 settings.py                 # centralized, validated configuration
-alembic.ini                 # migration config (URL from DATABASE_URL)
-alembic/
-├── env.py                  # async Alembic environment
-└── versions/               # baseline migration for users/chats/rental_property
 assistant/
 ├── agent.py                # create_agent: model, tools, state, middleware, checkpointer, store
 ├── config.py               # lazy LLM client from settings
@@ -862,3 +825,5 @@ docker-compose.yml          # local pgvector/pg17 for development only
 - **Single-region data:** listings are seeded JSON, not a live feed.
 - **Re-embedding is full-corpus:** the importer re-embeds all 1,100 listings.
 - **One embedding collection**, so changing `EMBEDDING_MODEL` requires a rebuild.
+- **No migrations:** the schema is created with `Base.metadata.create_all`. Adding a
+  column or changing a type on an existing table is a manual `ALTER TABLE`.

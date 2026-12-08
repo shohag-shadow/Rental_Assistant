@@ -1,7 +1,7 @@
 """SQLAlchemy models.
 
 Importing this package registers every model on ``Base.metadata`` so
-``create_all`` and Alembic autogeneration see the complete schema.
+``create_all`` sees the complete schema.
 """
 
 from api.models.chat.model import Chat

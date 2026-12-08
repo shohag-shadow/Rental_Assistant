@@ -1,5 +1,3 @@
 -r requirements.txt
-
-# Development / verification tools (not needed in the production image).
 pytest==9.2.0
 httpx==0.29.0

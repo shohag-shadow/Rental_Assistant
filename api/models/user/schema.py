@@ -1,6 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-# Usernames end up in JWT subjects and in URL-free lookups; keep them predictable.
 USERNAME_PATTERN = r"^[A-Za-z0-9_.-]{3,50}$"
 
 

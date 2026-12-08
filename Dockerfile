@@ -1,7 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# Production image. Point DATABASE_URL at a managed PostgreSQL instance; this
-# image does not include one. For local development use docker-compose.yml.
 
 FROM python:3.12-slim-bookworm
 

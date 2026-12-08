@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -73,8 +73,9 @@ class Settings(BaseSettings):
     model_temperature: float = 0.2
     model_timeout_seconds: float = 10.0
 
-    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
-    embedding_device: str = "cpu"
+    google_api_key: SecretStr | None = None
+    embedding_model: str = "gemini-embedding-001"
+    embedding_dimensions: int = Field(default=768, ge=1)
     vector_collection: str = "rental_listings"
     embedding_chunk_size: int = 500
     embedding_chunk_overlap: int = 50

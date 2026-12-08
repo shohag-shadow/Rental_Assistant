@@ -52,7 +52,7 @@ async def _startup() -> None:
         await get_store().setup()
         logger.info("LangGraph checkpoint and store tables ready.")
         await asyncio.to_thread(get_embeddings)
-        logger.info("Embedding model ready.")
+        logger.info("Gemini embedding client ready.")
         get_agent()  # compiled once the pool is open
     except Exception:
         await langgraph_pool.close()

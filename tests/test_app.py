@@ -23,7 +23,7 @@ def test_liveness_endpoint():
     assert response.json() == {"status": "ok"}
 
 
-def test_startup_warms_embedding_model(monkeypatch):
+def test_startup_initializes_embedding_client(monkeypatch):
     events = []
 
     class Pool:

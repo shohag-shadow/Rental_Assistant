@@ -1,8 +1,7 @@
-"""pgvector search and embedding helpers.
+"""Gemini API embeddings and pgvector search helpers.
 
-The model and the store are built on first use, so importing the app does not
-load the transformer. The extension is created by database.init_db, which is why
-create_extension stays False here.
+The embedding model runs remotely. The extension is created by
+database.init_db, which is why create_extension stays False here.
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 
-from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_postgres import PGVector
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sqlalchemy import text
@@ -24,14 +23,19 @@ COLLECTION_NAME = settings.vector_collection
 
 
 @lru_cache(maxsize=1)
-def get_embeddings() -> HuggingFaceEmbeddings:
+def get_embeddings() -> GoogleGenerativeAIEmbeddings:
+    if settings.google_api_key is None:
+        raise ValueError("GOOGLE_API_KEY is required for Gemini embeddings.")
+
     logger.info(
-        "Loading embedding model %s on %s", settings.embedding_model, settings.embedding_device
+        "Configuring Gemini embedding model %s (%d dimensions).",
+        settings.embedding_model,
+        settings.embedding_dimensions,
     )
-    return HuggingFaceEmbeddings(
-        model_name=settings.embedding_model,
-        model_kwargs={"device": settings.embedding_device},
-        encode_kwargs={"normalize_embeddings": True},
+    return GoogleGenerativeAIEmbeddings(
+        model=settings.embedding_model,
+        google_api_key=settings.google_api_key.get_secret_value(),
+        output_dimensionality=settings.embedding_dimensions,
     )
 
 
@@ -39,6 +43,7 @@ def get_embeddings() -> HuggingFaceEmbeddings:
 def get_vector_store() -> PGVector:
     return PGVector(
         embeddings=get_embeddings(),
+        embedding_length=settings.embedding_dimensions,
         collection_name=settings.vector_collection,
         connection=settings.sqlalchemy_database_url,
         use_jsonb=True,

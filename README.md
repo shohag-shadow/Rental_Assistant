@@ -76,9 +76,9 @@ by `user_id`, and every chat route verifies thread ownership before touching sta
 - **Helpful empty states**: when nothing matches, the tool returns the list of cities
   that actually have listings.
 - **Semantic search with pgvector**: property descriptions, amenities, and policies are
-  embedded with `sentence-transformers/all-MiniLM-L6-v2` (CPU, normalized) and searched
-  by cosine relevance, with hard metadata pre-filters for city, exact bedrooms, exact
-  bathrooms, and max rent.
+  embedded through Gemini Embedding 001 (768 dimensions) and searched by cosine
+  relevance, with hard metadata pre-filters for city, exact bedrooms, exact bathrooms,
+  and max rent.
 - **Chunk-level explanations**: results include the relevance score and the matched
   text chunks (details / amenities / policy) so the answer is auditable.
 - **Document RAG for app policy**: the privacy policy (PDF) and license agreement
@@ -204,7 +204,7 @@ shutdown: clear agent → close psycopg pool → dispose SQLAlchemy engine
 | Agent            | LangGraph, LangChain (`create_agent`, middleware, tools, runtime)           |
 | Persistence      | PostgreSQL 17, pgvector, async SQLAlchemy 2.0, `psycopg` 3                  |
 | Agent state      | LangGraph Postgres checkpointer + Postgres long-term store                  |
-| Retrieval        | `langchain-postgres` PGVector, `sentence-transformers/all-MiniLM-L6-v2`     |
+| Retrieval        | `langchain-postgres` PGVector, Gemini Embedding 001 via Google API            |
 | Documents        | `PyPDFLoader`, `TextLoader`, `RecursiveCharacterTextSplitter`               |
 | Auth             | PyJWT, `pwdlib` with Argon2                                                 |
 | Frontend         | Vanilla JS, hand-written CSS, vendored `marked` (no framework, no bundler)   |
@@ -249,10 +249,10 @@ Then open:
 - **Liveness:** http://127.0.0.1:8000/health
 - **Readiness:** http://127.0.0.1:8000/health/ready
 
-> The first import downloads the embedding model (~90 MB) and embeds all 1,100
-> listings, so it takes a minute or two. Both the SQL rows and the vector chunks are
-> required — search tools query them, not the JSON file. The web app loads the model
-> during startup so the first RAG request does not trigger a model download.
+> The first import sends the listing and policy text to the Gemini API for embedding,
+> so it may take a few minutes depending on API quotas. Both SQL rows and vector chunks
+> are required — search tools query them, not the JSON file. No embedding model weights
+> are downloaded to the app server.
 
 ---
 
@@ -334,15 +334,16 @@ Production refuses to start without them.
 | `BASE_URL`              | —                                              | Base URL for OpenAI-compatible endpoints. |
 | `MODEL_TEMPERATURE`     | `0.2`                                          | Sampling temperature.                     |
 | `MODEL_TIMEOUT_SECONDS` | `10`                                           | Per-request model timeout.                |
-| `EMBEDDING_MODEL`       | `sentence-transformers/all-MiniLM-L6-v2`       | Embedding model (must match the indexed data). |
-| `EMBEDDING_DEVICE`      | `cpu`                                          | `cpu` or `cuda`.                          |
+| `GOOGLE_API_KEY`        | —                                              | Gemini API key; property/policy text is sent to Google for embedding. |
+| `EMBEDDING_MODEL`       | `gemini-embedding-001`                         | Gemini embedding model (must match indexed data). |
+| `EMBEDDING_DIMENSIONS`  | `768`                                          | Recommended lower output size; changing it requires rebuilding vector tables. |
 | `VECTOR_COLLECTION`     | `rental_listings`                              | pgvector collection name.                 |
 | `EMBEDDING_CHUNK_SIZE`  | `500`                                          | Characters per chunk.                     |
 | `EMBEDDING_CHUNK_OVERLAP`| `50`                                          | Chunk overlap.                            |
 | `SEED_DATA_DIR`         | `app_data`                                     | Directory with the seed files.            |
 
-> Changing `EMBEDDING_MODEL` or the chunk settings requires re-indexing: run
-> `python -m database.import_data` again, or reset the collection for a full rebuild.
+> Changing `EMBEDDING_MODEL` or `EMBEDDING_DIMENSIONS` requires rebuilding the
+> vector tables and re-indexing; use the confirmation-gated command described below.
 
 ---
 
@@ -490,7 +491,8 @@ docker run --rm -p 8000:8000 --env-file .env rent-assist
 Notes:
 
 - Runs as non-root user `app` (UID 10001).
-- `python:3.12-slim-bookworm` plus `libgomp1` for the CPU build of torch.
+- `python:3.12-slim-bookworm`; embeddings run through Gemini's API, so no local
+  transformer runtime or model cache is needed.
 - `.dockerignore` keeps `.env`, `.git`, the virtualenv and tests out of the image.
 - `HEALTHCHECK` hits `/health` (liveness), so a database hiccup will not restart the
   container.
@@ -551,13 +553,14 @@ Create a **Web Service** from your GitHub repository and configure:
 | `SECRET_KEY` | 48+ random characters |
 | `REFRESH_SECRET_KEY` | 48+ different random characters |
 | `API_KEY` | your LLM provider key |
+| `GOOGLE_API_KEY` | your Gemini API key for embeddings |
 | `MODEL` | e.g. `openai/gpt-oss-20b` |
 | `MODEL_PROVIDER` | e.g. `openai` |
 | `BASE_URL` | provider base URL (if required) |
 | `PYTHON_VERSION` | `3.12.3` (or your pinned 3.12 patch) |
 | `RUN_SCHEMA_INIT` | `true` (creates missing tables at startup) |
 
-Optional: `LOG_LEVEL`, `EMBEDDING_MODEL`, `DATABASE_POOL_SIZE`,
+Optional: `LOG_LEVEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `DATABASE_POOL_SIZE`,
 `DATABASE_MAX_OVERFLOW`, `CORS_ORIGINS` (only if you host the frontend elsewhere).
 
 **Build command**
@@ -590,14 +593,13 @@ If you prefer Docker on Render: set the environment to **Docker**, keep the incl
    ```
    Database connection verified.
    LangGraph checkpoint and store tables ready.
-   Embedding model ready.
+   Gemini embedding client ready.
    Application startup complete.
    ```
-   On a new deployment, the first model download can lengthen startup. If the service
-   repeatedly restarts while loading it, check the Render instance's memory usage and
-   exit reason; preloading does not reduce the model's memory requirements.
+   The embedding model runs on Gemini's API, so the app does not download or load
+   transformer weights into Render's memory.
 4. If startup fails, the process exits non-zero with a message naming the missing
-   variable, connection problem, or model-loading failure.
+   variable, connection problem, or embedding-client configuration failure.
 
 ### 5. Initialize the database
 
@@ -611,14 +613,34 @@ python -m database.init_db --wait-seconds 60
 It adds the vector extension, any missing application tables, the LangGraph tables and
 the pgvector tables. It never drops or rewrites anything, so it is safe to re-run.
 
-### 6. Import property data
+### 6. Rebuild embeddings with Gemini
+
+For an existing database migrating from the local model, deploy the Gemini embedding
+configuration, set `GOOGLE_API_KEY`, then run this once from the Render Shell. On a
+brand-new database, skip this reset and seed data normally in the next step.
+
+```bash
+python -m database.rebuild_embeddings --confirm
+```
+
+The command verifies the API key and database first, then drops the
+`langchain_pg_embedding` and `langchain_pg_collection` tables and rebuilds embeddings
+from the existing rental-property rows and policy/license files. It drops all PGVector
+collections in those shared tables (this app uses one); it does not delete users, chats,
+or rental-property records. Run it during a maintenance window: semantic search is
+unavailable while vectors are being rebuilt. If embedding fails partway through, fix
+the reported issue and rerun the command.
+
+### 7. Import property data
 
 ```bash
 python -m database.import_data
 ```
 
 Expected output ends with counts of properties and chunks. Re-running is safe; it
-updates rows and replaces chunks rather than duplicating them.
+updates rows and replaces chunks rather than duplicating them. On an existing database
+being migrated to Gemini, run the rebuild step above instead of importing the seed data
+again.
 
 For a fast first deploy you can write rows first and index later:
 
@@ -629,7 +651,7 @@ python -m database.import_data --policies-only  # optional, policy documents
 
 Note that semantic search returns nothing until the vectors are built.
 
-### 7. Verify the health endpoint
+### 8. Verify the health endpoint
 
 ```bash
 curl https://your-service.onrender.com/health
@@ -639,7 +661,7 @@ curl https://your-service.onrender.com/health/ready
 # {"status":"ready","database":"ok"}
 ```
 
-### 8. Verify authentication
+### 9. Verify authentication
 
 ```bash
 curl -X POST https://your-service.onrender.com/auth/signup \
@@ -659,7 +681,7 @@ curl https://your-service.onrender.com/users/me -H "Authorization: Bearer $ACCES
 
 Also confirm a refresh token is rejected as an access token (expect `401`).
 
-### 9. Verify structured property search
+### 10. Verify structured property search
 
 Open the app, create a chat, and ask *"2 bedroom flat in Dhaka under 20000"*. The
 answer should cite real `property_id`s. Equivalently, check the data directly:
@@ -670,7 +692,7 @@ SELECT count(*) FROM rental_property
  WHERE city ILIKE '%Dhaka%' AND number_of_bedrooms >= 2 AND rent <= 20000;
 ```
 
-### 10. Verify semantic property search
+### 11. Verify semantic property search
 
 Ask *"apartment where cats are allowed with generator backup"* in a chat. The agent
 calls `semantic_search_properties`, which requires the vector index:
@@ -683,7 +705,7 @@ SELECT count(*) FROM langchain_pg_collection WHERE name = 'rental_listings';
 If both return data and the assistant still cannot match, the embedding model was
 probably changed after indexing — re-run the importer.
 
-### 11. Verify conversation history and LangGraph persistence
+### 12. Verify conversation history and LangGraph persistence
 
 1. Send two messages in a chat, reload the page: both turns must reappear
    (`GET /chats/{thread_id}` rebuilds them from checkpoints).
@@ -709,7 +731,8 @@ SELECT count(*) FROM store;
 | Semantic search returns nothing | Vectors not built → `python -m database.import_data`; confirm `langchain_pg_embedding` has rows. |
 | `/health` OK but `/health/ready` 503 | Database unreachable from the service; check Neon IP/SSL settings and pool limits. |
 | `prepared statement already exists` on a pooled Neon URL | Use the direct connection string for setup commands, or the pooled one with psycopg defaults (already the case here). |
-| First chat request takes 60s, then works | Embedding model downloading on first use; pre-warm or mount a cache volume. |
+| Semantic search fails with a Gemini key error | Set `GOOGLE_API_KEY` in Render and redeploy. |
+| Vector dimension mismatch after changing embeddings | Run `python -m database.rebuild_embeddings --confirm` to rebuild only the vector tables and contents. |
 | `/docs` returns 404 | Expected with `APP_ENV=production`; set `ENABLE_DOCS=true` temporarily. |
 | 401 after every restart | `SECRET_KEY` changed between deploys, or differs across instances. Existing tokens stop verifying. |
 
@@ -771,11 +794,10 @@ rich formatting while removing the injection surface.
 settings are read and validated once, so the app cannot end up with a mix of hardcoded
 defaults and half-loaded environment values.
 
-**Why the embedding model loads during startup.** Loading the transformer on the first
-RAG request can make that request wait on a model download and initialization. The app
-loads it during startup instead, so readiness means semantic search can run without a
-cold model load. This makes startup depend on Hugging Face access unless the model
-cache is pre-populated.
+**Why embeddings use Gemini.** The embedding model runs through Google's API instead
+of loading a transformer locally, keeping the large model weights out of the Render
+process. The API key is configured separately as `GOOGLE_API_KEY`; the Gemini API must
+be reachable for embedding and search requests.
 
 ---
 
@@ -828,7 +850,9 @@ docker-compose.yml          # local pgvector/pg17 for development only
 - **Refresh tokens are stateless** and cannot be revoked individually before they
   expire. A token-version table would fix that.
 - **Single-region data:** listings are seeded JSON, not a live feed.
-- **Re-embedding is full-corpus:** the importer re-embeds all 1,100 listings.
-- **One embedding collection**, so changing `EMBEDDING_MODEL` requires a rebuild.
+- **Re-embedding is full-corpus:** rebuilding re-embeds all stored properties and policy
+  documents through Gemini.
+- **One embedding collection**, so changing `EMBEDDING_MODEL` or
+  `EMBEDDING_DIMENSIONS` requires a rebuild.
 - **No migrations:** the schema is created with `Base.metadata.create_all`. Adding a
   column or changing a type on an existing table is a manual `ALTER TABLE`.
